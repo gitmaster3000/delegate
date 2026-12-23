@@ -28,7 +28,7 @@ class Engine:
     def version(self, path):
         try: out = subprocess.run([path, "--version"], capture_output=True, text=True, timeout=10, stdin=subprocess.DEVNULL)
         except (OSError, subprocess.SubprocessError): return None
-        return next(iter((out.stdout or out.stderr).strip().splitlines()), None)
+        return next(iter(out.stdout.strip().splitlines()), None) if out.returncode == 0 else None
 
     def models(self): return []
     def arguments(self, turn): raise NotImplementedError

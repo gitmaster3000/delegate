@@ -17,6 +17,9 @@ if "DELEGATE_TEST_TMP" not in os.environ:
     # a stand-in `opencode`, so listing the models never asks the real one
     with open(os.path.join(_bin, "opencode"), "w") as _f: _f.write("#!/bin/sh\nexit 0\n")
     os.chmod(os.path.join(_bin, "opencode"), 0o755)
+    # and a stand-in Chrome, for machines that have none
+    with open(os.path.join(_bin, "google-chrome"), "w") as _f: _f.write("#!/bin/sh\nexit 0\n")
+    os.chmod(os.path.join(_bin, "google-chrome"), 0o755)
     os.environ["PATH"] = _bin + os.pathsep + os.environ.get("PATH", "")
 TMP = os.environ["DELEGATE_TEST_TMP"]
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "mcp"))

@@ -96,7 +96,7 @@ class Fake(unittest.TestCase):
         self.state = os.path.join(self.home, "state")
         self.daemon_log = os.path.join(self.home, "daemon.log")
         env = mock.patch.dict(os.environ, {
-            "HOME": self.home, "PATH": bindir + ":/usr/bin:/bin",
+            "HOME": self.home, "PATH": os.pathsep.join([bindir, os.path.dirname(sys.executable), "/usr/bin", "/bin"]),
             "DELEGATE_STATE": self.state,
             "DELEGATE_ENGINE_BIN": os.path.join(bindir, "qove-daemon"),
             "FAKE_DAEMON_LOG": self.daemon_log,
