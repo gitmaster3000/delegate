@@ -1,0 +1,158 @@
+name: game-asset
+description: A game asset from words. Three pictures to choose from; you pick one. A three.js model is built from it and checked from six sides; you look at it and approve it or say what to change. Then Blender and an FBX file for Unreal.
+worktree: false         # everything is written straight into the asset's folder in your project, where you can see it
+vars:
+  asset: null           # the asset's folder in the project, e.g. Vehicles/SaturnHauler. Pictures, model and exports go here.
+  look: null            # what it looks like, in words: shape, parts, colours, mood
+  rules: null           # what the model must measure: units, which way is up and forward, sizes, mesh names, triangle budget
+  model: sonnet         # the model that plans, builds and reviews
+  image_model: google/gemini-nano-banana-2.1
+  up: y                 # the up axis of the numbers in `rules`: y or z
+
+properties:
+  - name: nothing goes to Blender or Unreal before you approve the look
+    only_after: {what: export, first: look.export}
+
+steps:
+  # 1. Three pictures to choose from. Older ones move to pictures/old/.
+  - id: pictures
+    timeout: 900
+    shell: |
+      dir="$VAR_asset/pictures"; mkdir -p "$dir"
+      if ls "$dir"/[123].png >/dev/null 2>&1; then old="$dir/old/$(date +%Y%m%d-%H%M%S)"; mkdir -p "$old"; mv "$dir"/[123].png "$old"/; fi
+      mark=$(mktemp)
+      style="One object alone, the whole object in frame, three-quarter view from the front, plain light grey background, even light, no text, no logos, no people. An original design: it must not look like any existing product, vehicle, character or brand."
+      "$AGENTS_SH" image -m "$VAR_image_model" -o "$dir" -n 3 "$VAR_look"$'\n\n'"$style"
+      i=0
+      for f in $(find "$dir" -maxdepth 1 -name 'img-*.png' -newer "$mark" | sort); do i=$((i+1)); mv "$f" "$dir/$i.png"; done
+      rm -f "$mark"
+      if [ "$i" -eq 0 ]; then echo "No picture was made."; exit 1; fi
+      echo "$i pictures in $dir"
+
+  # 2. You pick one, or ask for three new ones.
+  - id: choose
+    person: "Which picture should the model follow?"
+    show: |
+      first: {{vars.asset}}/pictures/1.png
+      second: {{vars.asset}}/pictures/2.png
+      third: {{vars.asset}}/pictures/3.png
+    signals: [first, second, third, new pictures]
+    next: {first: chosen, second: chosen, third: chosen, new pictures: pictures}
+
+  - id: chosen
+    shell: |
+      case "{{steps.choose.signal}}" in first) n=1;; second) n=2;; *) n=3;; esac
+      p="$VAR_asset/pictures/$n.png"
+      if [ ! -f "$p" ]; then echo "The picture $p is missing."; exit 1; fi
+      printf '%s' "$p"
+
+  # 3. A plan a model can build from without seeing the picture.
+  - id: tool
+    shell: 'echo "$(cd "$(dirname "$DELEGATE_ENGINE")/.." && pwd)/tools/threejs/shots.py"'
+  - id: plan
+    agent: {name: planner, model: "{{vars.model}}", session: planner}
+    prompt: |
+      You plan a 3D game asset. Another model will write it as three.js code from your plan alone: it cannot see pictures. You write no code.
+
+      What it looks like:
+      {{vars.look}}
+
+      What it must measure:
+      {{vars.rules}}
+
+      The picture the person chose: {{steps.chosen.output}}. Open the image file itself and plan the asset it shows. Where the picture and the numbers above disagree, the numbers win.
+      The person's note when choosing, if any: {{steps.choose.output}}
+
+      Write {{vars.asset}}/PLAN.md, at most 200 lines:
+      1. Units, up axis ({{vars.up}}), forward axis, where the origin is.
+      2. Files in the order to write them: `asset.js` exports build(), which returns one THREE.Group with every mesh; `dims.js` holds every shared number; one module per group of parts under `parts/`, each under 200 lines.
+      3. Per mesh: its exact name, its three.js geometry and every number (sizes, radii, positions, rotations, segment counts, profile points), and its material (colour, roughness, metalness).
+      4. Fit rules as plain inequalities on the measured boxes, for example "wheel_fl max y = 1.24 within 0.02".
+      5. Triangle budget per mesh and in total.
+      Reply with the file list, one line per file.
+
+  # 4. Build it, render six views, review; up to three rounds.
+  - id: build
+    loop: {}
+    max: 3
+    until: {step: review, matches: "^[#*_ >]*VERDICT:[*_ ]*\\s*PASS"}
+    steps:
+      - id: write
+        agent: {name: writer, model: "{{vars.model}}", session: writer}
+        prompt: |
+          Write the three.js asset in {{vars.asset}} exactly as {{vars.asset}}/PLAN.md says, files in the order of its list. Every number comes from the plan.
+          - {{vars.asset}}/asset.js is an ES module that exports build(), which returns one THREE.Group. Import `* as THREE from "three"`, addons from "three/addons/...", your own modules by relative path. No other packages, no network, no textures, no DOM, renderer, lights, camera or animation.
+          - Every mesh has the name the plan gives it.
+          - Check with: python3 "{{steps.tool.output}}" {{vars.asset}} --up {{vars.up}}
+            It prints every mesh's measured box and ends with SHOTS: OK or SHOTS: FAIL. Go on until SHOTS: OK and every box matches the plan.
+          Finish with one line per file.
+        prompt_retry: |
+          A reviewer looked at the six rendered views of {{vars.asset}} and found these problems. Fix them with small edits; keep everything else.
+          Check with: python3 "{{steps.tool.output}}" {{vars.asset}} --up {{vars.up}}
+
+          {{steps.review.output}}
+
+          The last render said:
+          {{steps.shots.output}}
+      - id: shots
+        timeout: 300
+        shell: |
+          python3 "{{steps.tool.output}}" "$VAR_asset" --up "$VAR_up" 2>&1 | tail -n 120
+          exit 0
+      - id: review
+        agent: {name: reviewer, model: "{{vars.model}}", tier: ro, session: "reviewer-{{loop.i}}"}
+        prompt: |
+          Review a 3D game asset written in three.js, in {{vars.asset}}. Do not edit files and do not run anything.
+
+          What it must measure:
+          {{vars.rules}}
+
+          Look at: {{vars.asset}}/PLAN.md; the rendered sheet {{vars.asset}}/out/sheet.png (six labelled views: open the image file itself); the chosen picture {{steps.chosen.output}}.
+
+          The render measured every mesh:
+          {{steps.shots.output}}
+
+          Judge in this order:
+          1. SHOTS: FAIL means VERDICT: FAIL.
+          2. Numbers: every mesh of the plan is there with its name; its measured box is within 1 unit of the plan; every fit rule holds.
+          3. Shape: it reads as the thing in every view; proportions match the chosen picture; nothing floats or cuts through what it should clear; no holes or black patches; left and right match where they should.
+          4. Within the triangle budget.
+
+          The previous review, if any (check its problems are fixed):
+          {{steps.review.output}}
+
+          The FIRST line of your reply is exactly VERDICT: PASS or VERDICT: FAIL. Then one line per problem: mesh or file, what is wrong with numbers, what to change it to with numbers. The writer cannot see pictures.
+
+  # 5. You look at it.
+  - id: look
+    person: "Does the model look right?"
+    show: |
+      {{vars.asset}}/out/sheet.png
+      {{steps.review.output}}
+    signals: [export, change, stop]
+    next: {export: export, change: change, stop: end}
+
+  - id: change
+    agent: {name: writer, model: "{{vars.model}}", session: writer}
+    prompt: |
+      The person looked at the six rendered views of {{vars.asset}} ({{vars.asset}}/out/sheet.png) and wants this changed:
+
+      {{steps.look.output}}
+
+      Make that change with small edits to the files in {{vars.asset}} and update {{vars.asset}}/PLAN.md to match; keep everything else.
+      Check with: python3 "{{steps.tool.output}}" {{vars.asset}} --up {{vars.up}}
+      Go on until it ends with SHOTS: OK. Then reply in at most 5 lines with what you changed.
+    next: {done: look}
+
+  # 6. Blender and Unreal.
+  - id: export
+    timeout: 900
+    shell: |
+      if ! command -v blender >/dev/null; then echo "Blender is not installed: there is no 'blender' command."; exit 1; fi
+      name=$(basename "$VAR_asset" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9\n' '_')
+      blender -b -P "$(dirname "$DELEGATE_ENGINE")/../tools/blender/glb_to_unreal.py" -- "$VAR_asset/out/asset.glb" "$VAR_asset/unreal" "$name" 2>&1 | grep -E "^(mesh |exported )|Error" | tail -n 30
+      if [ ! -f "$VAR_asset/unreal/$name.fbx" ]; then echo "No FBX was written."; exit 1; fi
+      echo "Blender file: $VAR_asset/unreal/$name.blend"
+      echo "For Unreal: drag $VAR_asset/unreal/$name.fbx into the Content Browser."
+
+output: "Picture: {{steps.chosen.output}}\n\n{{steps.export.output}}"

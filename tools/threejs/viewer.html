@@ -1,0 +1,119 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>asset shots</title>
+<style>html, body { margin: 0; background: #fff }</style>
+<script type="importmap">{"imports": {"three": "/three/build/three.module.js", "three/addons/": "/three/examples/jsm/"}}</script>
+<script type="module">
+// Loads /asset/<entry>, calls its build(), and sends back to shots.py: sheet.png (six views), report.json
+// (the size of the whole and of every mesh), asset.glb. Always ends with a POST to /out/done: "OK" or "ERROR ...".
+const post = (name, body) => fetch("/out/" + name, { method: "POST", body })
+const q = new URLSearchParams(location.search)
+const CELL_W = 640, CELL_H = 480
+const r1 = (v) => [v.x, v.y, v.z].map((n) => Math.round(n * 10) / 10)
+
+try {
+  const THREE = await import("three")
+  const { GLTFExporter } = await import("three/addons/exporters/GLTFExporter.js")
+  const mod = await import("/asset/" + (q.get("entry") || "asset.js"))
+  if (typeof mod.build !== "function") throw new Error("the entry module does not export a function build()")
+  const root = await mod.build()
+  if (!root || !root.isObject3D) throw new Error("build() did not return a THREE.Object3D")
+
+  const zUp = q.get("up") !== "y"
+  const up = zUp ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(0, 1, 0)
+  const a = new THREE.Vector3(1, 0, 0), b = zUp ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(0, 0, 1)
+  const bName = zUp ? "Y" : "Z", upName = zUp ? "Z" : "Y"
+
+  const scene = new THREE.Scene()
+  scene.background = new THREE.Color(0xe9ecef)
+  scene.add(root)
+  root.updateMatrixWorld(true)
+  const box = new THREE.Box3().setFromObject(root, true)
+  if (box.isEmpty()) throw new Error("build() returned nothing to draw")
+  const size = box.getSize(new THREE.Vector3()), centre = box.getCenter(new THREE.Vector3())
+  const radius = Math.max(size.length() / 2, 1e-6)
+
+  const sky = new THREE.HemisphereLight(0xffffff, 0x8a8f98, 1.5)
+  sky.position.copy(up)
+  const sun = new THREE.DirectionalLight(0xffffff, 2.0)
+  sun.target.position.copy(centre)
+  scene.add(sky, sun, sun.target)
+
+  const views = [
+    ["from +X", a.clone(), up],
+    ["from -X", a.clone().negate(), up],
+    ["from +" + bName, b.clone(), up],
+    ["from -" + bName, b.clone().negate(), up],
+    ["from above (+X at the top of the picture)", up.clone(), a],
+    ["three-quarter, from +X -" + bName + " above", a.clone().addScaledVector(b, -0.85).addScaledVector(up, 0.55).normalize(), up],
+  ]
+  const corners = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => new THREE.Vector3(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z))
+  const aspect = CELL_W / CELL_H
+  const place = (camera, dir, camUp) => {
+    camera.up.copy(camUp)
+    camera.position.copy(centre).addScaledVector(dir, radius * 4)
+    camera.lookAt(centre)
+    camera.updateMatrixWorld(true)
+  }
+  // One scale for the five straight-on views, so a part has the same size in each of them.
+  let half = 0
+  for (const [, dir, camUp] of views.slice(0, 5)) {
+    const probe = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, radius * 10)
+    place(probe, dir, camUp)
+    for (const c of corners) {
+      const p = c.clone().applyMatrix4(probe.matrixWorldInverse)
+      half = Math.max(half, Math.abs(p.y), Math.abs(p.x) / aspect)
+    }
+  }
+  half *= 1.12
+
+  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true })
+  renderer.setPixelRatio(1)
+  renderer.setSize(CELL_W, CELL_H)
+  const { RoomEnvironment } = await import("three/addons/environments/RoomEnvironment.js")
+  scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture   // so metal looks like metal
+  scene.environmentIntensity = 0.6
+  const sheet = document.createElement("canvas")
+  sheet.width = CELL_W * 3; sheet.height = CELL_H * 2
+  const pen = sheet.getContext("2d")
+  views.forEach(([label, dir, camUp], i) => {
+    const camera = i < 5
+      ? new THREE.OrthographicCamera(-half * aspect, half * aspect, half, -half, 0.1, radius * 10)
+      : new THREE.PerspectiveCamera(32, aspect, radius / 50, radius * 20)
+    place(camera, dir, camUp)
+    if (i === 5) { camera.position.copy(centre).addScaledVector(dir, radius / Math.sin(THREE.MathUtils.degToRad(16)) * 1.05); camera.updateMatrixWorld(true) }
+    const side = new THREE.Vector3().crossVectors(camera.up, dir).normalize()
+    sun.position.copy(centre).addScaledVector(dir, radius * 3).addScaledVector(camera.up, radius * 2.5).addScaledVector(side, radius * 1.5)
+    renderer.render(scene, camera)
+    const x = (i % 3) * CELL_W, y = Math.floor(i / 3) * CELL_H
+    pen.drawImage(renderer.domElement, x, y)
+    pen.fillStyle = "rgba(255,255,255,0.85)"; pen.fillRect(x, y, CELL_W, 24)
+    pen.fillStyle = "#111"; pen.font = "14px sans-serif"; pen.fillText(label, x + 8, y + 17)
+    pen.strokeStyle = "#9aa0a6"; pen.strokeRect(x + 0.5, y + 0.5, CELL_W - 1, CELL_H - 1)
+  })
+
+  const meshes = []
+  root.traverse((o) => {
+    if (!o.isMesh) return
+    const mb = new THREE.Box3().setFromObject(o, true), g = o.geometry
+    const count = g.index ? g.index.count : (g.attributes.position ? g.attributes.position.count : 0)
+    let data = {}
+    try { data = JSON.parse(JSON.stringify(o.userData || {})) } catch { data = {} }
+    const path = []
+    for (let p = o; p && p !== root.parent; p = p.parent) path.unshift(p.name || "(no name)")
+    const materials = (Array.isArray(o.material) ? o.material : [o.material]).map((m) => (m && m.name) || "(no name)")
+    meshes.push({ name: o.name, path: path.join("/"), userData: data, materials, min: r1(mb.min), max: r1(mb.max), triangles: Math.round(count / 3) * (o.isInstancedMesh ? o.count : 1) })
+  })
+  const report = {
+    up: upName, min: r1(box.min), max: r1(box.max), size: r1(size),
+    meshes, triangles: meshes.reduce((n, m) => n + m.triangles, 0),
+  }
+
+  await new Promise((done) => sheet.toBlob((blob) => post("sheet.png", blob).then(done), "image/png"))
+  await post("report.json", JSON.stringify(report, null, 1))
+  await post("asset.glb", await new GLTFExporter().parseAsync(root, { binary: true }))
+  await post("done", "OK")
+} catch (e) {
+  await post("done", "ERROR " + (e && (e.stack || e.message) || e))
+}
+</script>

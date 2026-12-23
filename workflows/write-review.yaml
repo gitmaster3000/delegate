@@ -1,0 +1,30 @@
+name: write-review
+description: The writer agent writes, the engine runs the checks, the reviewer agent reviews, up to 3 rounds. No docs step.
+vars:
+  brief: null
+  writer: ""            # empty = the writer agent's own model; a model name overrides it for this run
+  reviewer: ""          # empty = the reviewer agent's own model
+  verify: ""            # shell commands that prove the change; the engine runs them before every review
+steps:
+  - id: build
+    loop: {}
+    max: 3
+    until: {step: review, matches: "^[#*_ >]*VERDICT:[*_ ]*\\s*PASS"}
+    steps:
+      - id: write
+        timeout: 3600   # a code task on Sonnet took 19 to 30+ minutes (wave core, 2026-11-15); the default of 1800 cut two of three off
+        agent: {name: writer, model: "{{vars.writer}}", session: writer}
+        prompt: "{{vars.brief}}\n\nDo not commit. Finish with a short summary of what changed (path:line)."
+        prompt_retry: "A reviewer found these problems. Fix them, surgical edits only, do not commit.\n\n{{steps.review.output}}\n\nThe checks said:\n{{steps.checks.output}}"
+      - id: diff
+        diff: true
+      - id: checks
+        timeout: 900
+        shell: |
+          if [ -z "$VAR_verify" ]; then echo "No verify commands were given."; exit 0; fi
+          out=$(bash -c "$VAR_verify" 2>&1); code=$?
+          printf '%s\n' "$out" | tail -n 80
+          if [ $code -eq 0 ]; then echo "CHECKS: PASS"; else echo "CHECKS: FAIL (exit $code)"; fi
+      - id: review
+        agent: {name: reviewer, model: "{{vars.reviewer}}", session: "reviewer-{{loop.i}}"}
+        prompt: "Review the change in {{run.diff}} against this task, in {{vars.dir}}. Do NOT edit files.\nTask: {{vars.brief}}\n\nThe engine already ran the verify commands on this change. Their output:\n{{steps.checks.output}}\nDo not run them again. CHECKS: FAIL means VERDICT: FAIL. If no verify commands were given, run the ones the task names (skip anything needing Docker or real network).\n\nThe previous review, if there was one (check its problems are fixed):\n{{steps.review.output}}\n\nThe FIRST line of your reply must be exactly VERDICT: PASS or VERDICT: FAIL, nothing else on it; then one line per problem: path:line: problem. fix."

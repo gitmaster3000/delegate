@@ -1,0 +1,34 @@
+name: image-generate
+description: Generate images (OpenRouter), the reviewer agent critiques them, regenerate with the feedback. Up to 3 rounds.
+vars:
+  prompt: null                              # what to draw
+  out: ./images                             # folder for the PNGs
+  count: "1"
+  image_model: google/gemini-nano-banana-2.1
+  critic: ""                                # empty = the reviewer agent's own model
+steps:
+  - id: make
+    loop: {}
+    max: 3
+    until: {step: critique, matches: "^[#*_ >]*VERDICT:[*_ ]*\\s*PASS"}
+    on_exhausted: continue                  # keep the last images even if the critic is never happy
+    steps:
+      - id: generate
+        timeout: 600
+        shell: |
+          p="$VAR_prompt"
+          if [ -n "$STEP_critique_OUTPUT" ]; then p="$p"$'\n\nImprove the picture using this feedback from a reviewer:\n'"$STEP_critique_OUTPUT"; fi
+          "$AGENTS_SH" image -m "$VAR_image_model" -o "$VAR_out" -n "$VAR_count" "$p"
+      - id: critique
+        agent: {name: reviewer, model: "{{vars.critic}}", tier: ro, session: "critic-{{loop.i}}"}
+        prompt: |
+          Look at the image file(s) listed below and judge them against this request: {{vars.prompt}}
+          Files:
+          {{steps.generate.output}}
+          Your previous verdict, if there was one (check its problems are fixed):
+          {{steps.critique.output}}
+
+          Reply in exactly this format, under 120 words:
+          VERDICT: PASS or VERDICT: FAIL
+          then, only for FAIL, one line per problem and what to change in the prompt.
+output: "{{steps.generate.output}}"

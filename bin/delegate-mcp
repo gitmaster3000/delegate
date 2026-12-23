@@ -1,0 +1,73 @@
+#!/bin/bash
+# Starts the delegate MCP server the way Claude Code runs it (.mcp.json), on a Mac or Linux (WSL), whatever PATH Claude was started
+# with (the desktop app gets almost none). It brings its own Python: a private environment in the state folder, built
+# once with uv from mcp/requirements.txt and updated when that file changes. When uv or opencode 2 is missing (the
+# plugin was installed with `/plugin install` alone), the first start fetches them into the home folder with their
+# official installers, no admin rights. Everything the server starts (the engine, agents.sh, the dashboard,
+# browser-use) inherits this PATH, so `python3` there is this Python and opencode, uv and browser-use are found where
+# their installers put them.
+#   delegate-mcp            start the server
+#   delegate-mcp --setup    only get everything ready (install.sh runs this)
+#   delegate-mcp --check    get ready, then print what the server would start with (JSON)
+set -u
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+STATE="${DELEGATE_STATE:-$HOME/.local/state/delegate}"
+PYENV="$STATE/python"
+REQ="$ROOT/mcp/requirements.txt"
+OPENCODE_VERSION="2.2.6"   # the same in install.sh; opencode.ai/install only installs version 1, v2/install version 2
+FIX="run this in Terminal: curl -fsSL https://raw.githubusercontent.com/gitmaster3000/delegate/main/install.sh | bash"
+export PATH="$PYENV/bin:${DELEGATE_SEARCH_PATH:-$HOME/.opencode/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin}:${PATH:-}:/usr/bin:/bin:/usr/sbin:/sbin"
+case "${OPENROUTER_API_KEY:-}" in '${'*|'') unset OPENROUTER_API_KEY;; esac   # the plugin setting was never filled in
+
+find_uv() {
+  if [ -n "${DELEGATE_UV+x}" ]; then [ -x "$DELEGATE_UV" ] && echo "$DELEGATE_UV"; return; fi   # install.sh and tests set it
+  command -v uv && return
+  [ -x "$HOME/.cargo/bin/uv" ] && echo "$HOME/.cargo/bin/uv"
+}
+
+opencode_ok() {   # opencode 2 or later is on PATH
+  local v; v="$(opencode --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)"
+  [ -n "$v" ] && [ "${v%%.*}" -ge 2 ] 2>/dev/null
+}
+
+python_ok() { [ -x "$PYENV/bin/python" ] && [ "$(cat "$PYENV/.requirements" 2>/dev/null)" = "$(cat "$REQ")" ]; }
+
+said=0
+first_start() { [ "$said" = 1 ] || echo "delegate: first start, getting $1 ready (a minute or two, only this once)" >&2; said=1; }
+
+fetch() {   # fetch <what> <url> [args for the installer]: run an official installer, failing plainly without internet
+  local what="$1" url="$2" script; shift 2
+  script="$(curl -fsSL "$url")" || { echo "delegate: could not download $what; $FIX" >&2; return 1; }
+  [ -n "$script" ] || { echo "delegate: could not download $what; $FIX" >&2; return 1; }
+  printf '%s\n' "$script" | env UV_NO_MODIFY_PATH=1 bash -s -- "$@" >&2 || { echo "delegate: could not install $what; $FIX" >&2; return 1; }
+  hash -r
+}
+
+setup() {
+  [ -n "$(find_uv)" ] && opencode_ok && python_ok && return 0
+  mkdir -p "$STATE"
+  LOCK="$PYENV.lock"; local i=0   # two Claude sessions starting at once do this once
+  until mkdir "$LOCK" 2>/dev/null; do i=$((i + 1)); [ "$i" -gt 300 ] && rm -rf "$LOCK"; sleep 1; done
+  trap 'rmdir "$LOCK" 2>/dev/null' EXIT
+  if [ -z "$(find_uv)" ]; then first_start "uv and Python"; fetch uv https://astral.sh/uv/install.sh || return 1; fi
+  local uv; uv="$(find_uv)"
+  [ -n "$uv" ] || { echo "delegate: uv is missing, so the plugin cannot set up its Python; $FIX" >&2; return 1; }
+  if ! opencode_ok; then first_start "opencode"; fetch opencode https://opencode.ai/v2/install --version "$OPENCODE_VERSION" --no-modify-path || return 1; fi
+  if ! python_ok; then
+    first_start "its Python"
+    [ -x "$PYENV/bin/python" ] || "$uv" venv --quiet --python 3.12 "$PYENV" >&2 || return 1
+    "$uv" pip install --quiet --python "$PYENV/bin/python" -r "$REQ" >&2 || return 1
+    cat "$REQ" > "$PYENV/.requirements"
+  fi
+  rmdir "$LOCK" 2>/dev/null; trap - EXIT
+}
+
+case "${1:-}" in
+  --setup) setup; exit $? ;;
+  --check)
+    setup || exit 1
+    exec "$PYENV/bin/python" -c 'import json, os, sys, mcp, yaml
+print(json.dumps({"python": sys.argv[1], "path": os.environ["PATH"], "key": bool(os.environ.get("OPENROUTER_API_KEY"))}))' "$PYENV/bin/python" ;;
+esac
+setup || exit 1
+exec "$PYENV/bin/python" "$ROOT/mcp/server.py"

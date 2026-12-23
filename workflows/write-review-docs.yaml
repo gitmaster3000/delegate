@@ -1,0 +1,61 @@
+name: write-review-docs
+description: The writer agent writes the change, the engine runs the checks, the reviewer agent reviews it (up to 3 rounds), then the writer writes the docs.
+vars:
+  brief: null          # what to build, with files, behaviour and verify commands
+  writer: ""            # empty = the writer agent's own model; a model name overrides it for this run
+  reviewer: ""          # empty = the reviewer agent's own model
+  verify: ""            # shell commands that prove the change; the engine runs them before every review
+steps:
+  - id: build
+    loop: {}
+    max: 3
+    until: {step: review, matches: "^[#*_ >]*VERDICT:[*_ ]*\\s*PASS"}
+    steps:
+      - id: write
+        agent: {name: writer, model: "{{vars.writer}}", session: writer}
+        prompt: |
+          {{vars.brief}}
+
+          Do not commit. Finish with a short summary of what changed (path:line).
+        prompt_retry: |
+          A reviewer checked your change and found the problems below. Fix them. Same rules: surgical edits, no unrelated changes, do not commit.
+
+          {{steps.review.output}}
+
+          The checks said:
+          {{steps.checks.output}}
+      - id: diff
+        diff: true
+      - id: checks
+        timeout: 900
+        shell: |
+          if [ -z "$VAR_verify" ]; then echo "No verify commands were given."; exit 0; fi
+          out=$(bash -c "$VAR_verify" 2>&1); code=$?
+          printf '%s\n' "$out" | tail -n 80
+          if [ $code -eq 0 ]; then echo "CHECKS: PASS"; else echo "CHECKS: FAIL (exit $code)"; fi
+      - id: review
+        agent: {name: reviewer, model: "{{vars.reviewer}}", session: "reviewer-{{loop.i}}"}
+        prompt: |
+          You review a change another model just made in {{vars.dir}}. Do NOT edit any file.
+          The task it was given:
+          {{vars.brief}}
+
+          The change (only this run's changes): {{run.diff}}
+          The engine already ran the verify commands on this change. Their output:
+          {{steps.checks.output}}
+          Do not run them again. CHECKS: FAIL means VERDICT: FAIL. If no verify commands were given, run the ones the task names (skip anything needing Docker or real network).
+
+          The previous review, if there was one (check its problems are fixed):
+          {{steps.review.output}}
+
+          Read the diff. Check it does what the task asks, nothing is broken, no unrelated edits.
+          Reply in exactly this format, under 200 words:
+          VERDICT: PASS or VERDICT: FAIL
+          then, only for problems, one line each: path:line: problem. fix.
+  - id: docs
+    agent: {name: writer, model: "{{vars.writer}}"}
+    prompt: |
+      A change was made and reviewed. Update the project docs (README or docs/) to match it. Touch only docs, do not commit.
+      The task: {{vars.brief}}
+      The diff: {{run.diff}}
+      Finish with the list of doc files you changed.

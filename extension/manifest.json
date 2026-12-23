@@ -1,0 +1,31 @@
+{
+  "manifest_version": 3,
+  "name": "Delegate",
+  "version": "0.4.0",
+  "description": "Shows the delegate agent banner, tab marker and side-panel chat on pages an agent is driving.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAxeBKO/J1L0R447xjCrGvaJ8a+xI5Ge7x4mdy4L/L/IqyxFpGQSg36vOCRFJXct50nmwF1uIO8InGubbB7vBYYaa5PAePPKgv8jW7JkD6hyf4sZalLiiD2nmb9de5Kw/zQG8xZifkfCRi1ezgfM5OzeXOPZZQkuX2XZheJRKsRNXeACdGLcnRcs78J1NNpJ4NTJunVHCbn2J5leH3hdGT7BrtiITt1Pfjw6oPCzh0MHgcx/QK0d+I8IuODC9lUnLZ7mTSTWdhK8WsZ1PlWZaGYmY75LbsvlvBD29zMsL2BpeTlf1tIDhMxPPS/RPrvPhMhuuif/nwrBNSlxGh28BcwQIDAQAB",
+  "background": {
+    "service_worker": "background.js"
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
+  "permissions": [
+    "tabs",
+    "tabGroups",
+    "sidePanel",
+    "nativeMessaging",
+    "webNavigation"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["banner.js", "content.js", "runbar.js"],
+      "run_at": "document_start",
+      "all_frames": false
+    }
+  ]
+}

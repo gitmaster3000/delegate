@@ -1,0 +1,20 @@
+{
+  "name": "delegate",
+  "version": "0.7.0",
+  "description": "Run cheap-model agents and workflows (opencode + OpenRouter or Claude subscription) from Claude Code, with a live runs pane and a dashboard.",
+  "author": {
+    "name": "gitmaster3000"
+  },
+  "license": "MIT",
+  "repository": "https://github.com/gitmaster3000/delegate",
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "openrouter_api_key": {
+      "type": "string",
+      "title": "OpenRouter API key",
+      "description": "Your key from https://openrouter.ai/keys, for the OpenRouter models (flash, pro, gemini). Stored in your keychain, never in a file of the plugin. Leave empty if you only use your Claude subscription.",
+      "sensitive": true,
+      "required": false
+    }
+  }
+}

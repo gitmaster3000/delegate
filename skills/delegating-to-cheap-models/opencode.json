@@ -1,0 +1,199 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "provider": {
+    "openrouter": {
+      "models": {
+        "deepseek/deepseek-v4.1-flash": {
+          "options": {
+            "provider": {
+              "order": [
+                "wafer/us",
+                "deepinfra/fp8",
+                "fireworks"
+              ],
+              "allow_fallbacks": true
+            }
+          }
+        },
+        "deepseek/deepseek-v4.1-flash-1017": {
+          "options": {
+            "provider": {
+              "order": [
+                "wafer/us",
+                "deepinfra/fp8",
+                "fireworks"
+              ],
+              "allow_fallbacks": true
+            }
+          }
+        },
+        "deepseek/deepseek-v4-pro": {
+          "options": {
+            "provider": {
+              "order": [
+                "deepinfra/fp8",
+                "fireworks",
+                "together"
+              ],
+              "allow_fallbacks": true
+            }
+          }
+        },
+        "google/gemini-4-argon": {
+          "options": {
+            "provider": {
+              "order": [
+                "google-ai-studio",
+                "google-vertex"
+              ],
+              "allow_fallbacks": true
+            }
+          }
+        },
+        "z-ai/glm-5.3": {
+          "options": {
+            "provider": {
+              "order": [
+                "z-ai"
+              ],
+              "allow_fallbacks": true
+            },
+            "reasoning": {
+              "effort": "high"
+            }
+          }
+        },
+        "z-ai/glm-5.3-flash": {
+          "options": {
+            "provider": {
+              "order": [
+                "z-ai"
+              ],
+              "allow_fallbacks": true
+            },
+            "reasoning": {
+              "effort": "high"
+            }
+          }
+        },
+        "anthropic/claude-haiku-5.5": {
+          "options": {
+            "provider": {
+              "order": [
+                "anthropic"
+              ],
+              "allow_fallbacks": true
+            }
+          }
+        },
+        "anthropic/claude-sonnet-5.5": {
+          "options": {
+            "provider": {
+              "order": [
+                "anthropic"
+              ],
+              "allow_fallbacks": true
+            }
+          }
+        },
+        "anthropic/claude-opus-5.5": {
+          "options": {
+            "provider": {
+              "order": [
+                "anthropic"
+              ],
+              "allow_fallbacks": true
+            }
+          }
+        }
+      }
+    },
+    "claude-code": {
+      "npm": "file://{PLUGIN}/skills/delegating-to-cheap-models/provider/index.js",
+      "name": "Claude",
+      "options": {
+        "defaultSettings": {
+          "settingSources": []
+        }
+      },
+      "models": {
+        "fable": {
+          "name": "Claude Fable 5.2",
+          "limit": {
+            "context": 200000,
+            "output": 32000
+          },
+          "cost": {
+            "input": 5,
+            "output": 25,
+            "cache_read": 0.5,
+            "cache_write": 6.25
+          }
+        },
+        "opus": {
+          "name": "Claude Opus 5.5",
+          "limit": {
+            "context": 200000,
+            "output": 32000
+          },
+          "cost": {
+            "input": 5,
+            "output": 25,
+            "cache_read": 0.5,
+            "cache_write": 6.25
+          }
+        },
+        "sonnet": {
+          "name": "Claude Sonnet 5.5",
+          "limit": {
+            "context": 200000,
+            "output": 32000
+          },
+          "cost": {
+            "input": 3,
+            "output": 15,
+            "cache_read": 0.3,
+            "cache_write": 3.75
+          }
+        },
+        "haiku": {
+          "name": "Claude Haiku 5.5",
+          "limit": {
+            "context": 200000,
+            "output": 32000
+          },
+          "cost": {
+            "input": 1,
+            "output": 5,
+            "cache_read": 0.1,
+            "cache_write": 1.25
+          }
+        }
+      }
+    }
+  },
+  "agent": {
+    "ro": {
+      "description": "Read-only: no edits, no shell",
+      "mode": "primary",
+      "permission": {
+        "edit": "deny",
+        "bash": "deny"
+      }
+    },
+    "sh": {
+      "description": "Shell but no file edits",
+      "mode": "primary",
+      "permission": {
+        "edit": "deny"
+      }
+    }
+  },
+  "disabled_providers": [
+    "opencode"
+  ],
+  "instructions": [
+    "{PLUGIN}/skills/delegating-to-cheap-models/agent-rules.md"
+  ],
+  "model": "openrouter/deepseek/deepseek-v4.1-flash"
+}

@@ -1,0 +1,65 @@
+#!/bin/bash
+# delegate-tests: the writer model runs the test command, reads the output, fixes failures; the reviewer model checks the diff.
+# Gated by the daily/monthly budget. Thin workflow over agents.sh team.
+#
+# usage: delegate-tests [-d repo] [-r rounds] [-b] [-o outdir] "<test command>" ["extra notes"]
+#   -d  repo the tests run in (default: current folder; must be a git repo, team diffs it)
+#   -r  max writer/reviewer rounds (default 3)
+#   -b  run detached; the log ends with "[agents] exit=N"
+#   -o  output folder for briefs, transcripts, diff.patch and reviews (default: a temp dir)
+set -euo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+AGENTS="${AGENTS_SH:-$HOME/.claude/skills/delegating-to-cheap-models/agents.sh}"
+REPO="$PWD"; ROUNDS=3; BG=""; OUT=""
+
+while getopts "d:r:bo:" o; do
+  case $o in
+    d) REPO="$OPTARG" ;;
+    r) ROUNDS="$OPTARG" ;;
+    b) BG="-b" ;;
+    o) OUT="$OPTARG" ;;
+    *) exit 2 ;;
+  esac
+done
+shift $((OPTIND - 1))
+CMD="${1:?usage: delegate-tests [-d repo] [-r rounds] [-b] [-o outdir] \"test command\" [notes]}"
+NOTES="${2:-none}"
+
+python3 "$HERE/budget_gate.py" || { echo "[delegate-tests] not started: budget used up. Raise it on the Budgets tab or run tests in-session."; exit 2; }
+
+[ -n "$OUT" ] || OUT="$(mktemp -d "${TMPDIR:-/tmp}/delegate-tests.XXXXXX")"
+mkdir -p "$OUT"
+BRIEF="$OUT/brief.md"
+
+# Already green? Then no model is needed: report and stop.
+if (cd "$REPO" && bash -c "$CMD") >"$OUT/baseline.log" 2>&1; then
+  echo "[delegate-tests] verdict=PASS (already green, no model used) cmd=\`$CMD\` out=$OUT"
+  exit 0
+fi
+echo "[delegate-tests] baseline red; delegating fix. baseline output: $OUT/baseline.log"
+
+cat > "$BRIEF" <<EOF
+# Work order: make the test command pass
+
+Repo: $REPO (you are in it). The working tree may already contain uncommitted changes: do not revert them. Do not commit.
+
+Test command: \`$CMD\`
+
+Steps:
+1. Run the test command. Read the output. Note each failing test with its shortest decisive error line (quote it exact).
+2. Fix the code that causes each failure. Do not delete, skip or weaken tests, and do not change expected values to match wrong output. If a test itself is wrong, change it and say why.
+3. Re-run the test command after each fix. Stop when it exits 0, or after 3 fix attempts with no progress.
+4. Skip anything that needs Docker, live network services or real media files: list it as SKIPPED, do not try to run it.
+
+Final answer format:
+TESTS: \`$CMD\` exit=<N>
+CHANGED: one line per change, \`path:line: what changed and why\`
+FAILING: anything still failing, with the quoted error line and why it was not fixed
+
+Extra notes: $NOTES
+
+Verify with: \`$CMD\`
+EOF
+
+"$AGENTS" team -d "$REPO" -r "$ROUNDS" -o "$OUT" $BG "$BRIEF"

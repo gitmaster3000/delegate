@@ -1,0 +1,10 @@
+name: wave
+description: "Carries out a wave the architect already planned (.delegate/waves/<wave>.yaml): starts the ready tasks in their own worktrees, merges and checks passed work on branch wave/<wave>, asks a coordinator agent only when a task did not end merged, and stops at its budget. See the delegate-workflows skill, 'Several tasks: you plan, the wave runs them'."
+vars:
+  wave: null             # the wave's name: .delegate/waves/<wave>.yaml
+branch: "wave/{{vars.wave}}"
+steps:
+  - id: work
+    shell: '"$DELEGATE_PYTHON" "$DELEGATE_ENGINE" wave'
+    timeout: 30000
+output: "{{steps.work.output}}"

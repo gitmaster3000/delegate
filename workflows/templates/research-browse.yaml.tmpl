@@ -1,0 +1,13 @@
+name: research-browse
+description: One model looks something up on the web in its own browser tab and brings back a short answer with its sources.
+vars:
+  task: null                                 # what to find out
+  model: {{task_model}}
+capabilities: {browser_use: enabled}
+steps:
+  - id: research
+    agent: {model: "{{vars.model}}", tier: sh, session: research}
+    prompt: |
+      {{vars.task}}
+
+      Work only in your own browser tab. When you are done, reply with a short answer, then one line per source link.

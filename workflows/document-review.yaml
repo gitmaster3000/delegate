@@ -1,0 +1,38 @@
+name: document-review
+description: The writer agent writes or updates docs, the reviewer agent checks them against the code, up to 3 rounds.
+vars:
+  task: null                                # what to document, where, for whom
+  writer: ""            # empty = the writer agent's own model; a model name overrides it for this run
+  reviewer: ""          # empty = the reviewer agent's own model
+steps:
+  - id: docs
+    loop: {}
+    max: 3
+    until: {step: check, matches: "^[#*_ >]*VERDICT:[*_ ]*\\s*PASS"}
+    steps:
+      - id: write
+        agent: {name: writer, model: "{{vars.writer}}", session: writer}
+        prompt: |
+          {{vars.task}}
+
+          Write or update documentation only (README, docs/, comments are not docs). Read the code before describing it; never document behaviour you did not see. Do not commit. Finish with the list of files you changed.
+        prompt_retry: |
+          A reviewer checked the docs against the code and found these problems. Fix them, docs only, do not commit.
+
+          {{steps.check.output}}
+      - id: diff
+        diff: true
+      - id: check
+        agent: {name: reviewer, model: "{{vars.reviewer}}", tier: ro, session: "reviewer-{{loop.i}}"}
+        prompt: |
+          Check documentation another model just wrote in {{vars.dir}}. Do NOT edit files.
+          The task: {{vars.task}}
+          The change: {{run.diff}}
+          For every claim in the changed docs, confirm it against the code. Flag anything wrong, invented, missing or unclear.
+          Your previous verdict, if there was one (check its problems are fixed):
+          {{steps.check.output}}
+
+          Reply in exactly this format, under 200 words:
+          VERDICT: PASS or VERDICT: FAIL
+          then, only for problems, one line each: file:line: problem. fix.
+output: "{{steps.diff.output}}"

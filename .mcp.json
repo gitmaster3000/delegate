@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "delegate": {
+      "command": "${CLAUDE_PLUGIN_ROOT}/bin/delegate-mcp",
+      "args": [],
+      "env": {
+        "OPENROUTER_API_KEY": "${user_config.openrouter_api_key}"
+      }
+    }
+  }
+}

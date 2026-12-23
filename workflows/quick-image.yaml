@@ -1,0 +1,13 @@
+name: quick-image
+description: Generate images from one prompt (OpenRouter). No critique loop.
+vars:
+  prompt: null          # what to draw
+  out: ./images         # folder for the PNGs
+  count: "1"
+  image_model: google/gemini-nano-banana-2.1
+steps:
+  - id: generate
+    timeout: 600
+    shell: |
+      "$AGENTS_SH" image -m "$VAR_image_model" -o "$VAR_out" -n "$VAR_count" "$VAR_prompt"
+output: "{{steps.generate.output}}"

@@ -1,0 +1,6 @@
+#!/bin/bash
+# Runs Claude Code and Codex for Delegate, under your own sign-in (daemon/README.md). Needs only Python 3.9 or later.
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+PY="${DELEGATE_STATE:-$HOME/.local/state/delegate}/python/bin/python"   # Delegate's own Python, else the computer's
+[ -x "$PY" ] || PY=python3
+exec "$PY" -B "$ROOT/daemon/qove-daemon.py" "$@"

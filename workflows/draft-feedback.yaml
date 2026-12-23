@@ -1,0 +1,36 @@
+name: draft-feedback
+description: Generic chain. One model drafts, the reviewer agent critiques, the first revises. Up to 3 rounds. Returns the final draft.
+vars:
+  task: null                                # what to produce (plan, summary, analysis, text...)
+  drafter: flash
+  critic: ""                                # empty = the reviewer agent's own model
+steps:
+  - id: revise
+    loop: {}
+    max: 3
+    until: {step: critique, matches: "^[#*_ >]*VERDICT:[*_ ]*\\s*PASS"}
+    on_exhausted: continue
+    steps:
+      - id: draft
+        agent: {model: "{{vars.drafter}}", tier: ro, session: drafter}
+        prompt: "{{vars.task}}"
+        prompt_retry: |
+          A reviewer gave this feedback on your last draft. Revise it and reply with the full new draft, nothing else.
+
+          {{steps.critique.output}}
+      - id: critique
+        agent: {name: reviewer, model: "{{vars.critic}}", tier: ro, session: "critic-{{loop.i}}"}
+        prompt: |
+          Critique the draft below against the task. Be specific and brief.
+          Task: {{vars.task}}
+
+          Draft:
+          {{steps.draft.output}}
+
+          Your previous verdict, if there was one (check its problems are fixed):
+          {{steps.critique.output}}
+
+          Reply in exactly this format, under 150 words:
+          VERDICT: PASS or VERDICT: FAIL
+          then, only for FAIL, one line per issue: what is wrong. what to change.
+output: "{{steps.draft.output}}"

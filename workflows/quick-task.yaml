@@ -1,0 +1,13 @@
+name: quick-task
+description: One agent does one job. For small or mechanical work you do not need a review loop for.
+vars:
+  task: null            # the full work order: paths, what to do, what to report
+  model: flash          # flash, pro, gemini, haiku, sonnet, opus (subscription), haiku-api, sonnet-api, opus-api (OpenRouter) or a provider/model
+  engine: ""            # empty = OpenCode (light start, every model); claude-code = your own Claude setup, Claude models only
+  tier: ro              # ro = read and search, sh = also shell, rw = also edit files
+steps:
+  - id: do
+    agent: {model: "{{vars.model}}", engine: "{{vars.engine}}", tier: "{{vars.tier}}"}
+    prompt: |
+      {{vars.task}}
+output: "{{steps.do.output}}"

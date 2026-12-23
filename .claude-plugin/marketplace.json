@@ -1,0 +1,11 @@
+{
+  "name": "delegate-local",
+  "owner": { "name": "gitmaster3000" },
+  "plugins": [
+    {
+      "name": "delegate",
+      "source": "./",
+      "description": "Run cheap-model agents and workflows (opencode + OpenRouter or Claude subscription) with a live dashboard."
+    }
+  ]
+}
