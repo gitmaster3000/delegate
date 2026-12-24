@@ -1,6 +1,6 @@
 {
   "name": "delegate",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Run cheap-model agents and workflows (opencode + OpenRouter or Claude subscription) from Claude Code, with a live runs pane and a dashboard.",
   "author": {
     "name": "gitmaster3000"

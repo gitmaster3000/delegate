@@ -1137,7 +1137,7 @@ def _coordinator_ask(runner, workdir, wave):
             instructions = (agent.get("instructions") or "").strip()
             text = f"{instructions}\n\n{message}" if instructions else message
             r = engine.start_task(text, model=co["model"], tier="sh", workdir=workdir,
-                                  title=f"wave {wave}: coordinator", engine=co.get("engine"))
+                                  title=f"wave {wave}: coordinator", engine=co.get("engine"), asks=False)
             if not r.get("started"):
                 held["fails"] += 1
                 if held["fails"] >= 2:

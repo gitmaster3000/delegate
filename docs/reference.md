@@ -108,7 +108,7 @@ A `workflow` step starts a child run and waits for it. Rules, one per line:
 A run can ask in two ways, and both reach you in the same places.
 
 - **A person step** (`person:`) stops the run until somebody picks one of its `signals`. It waits as long as it takes.
-- **An agent** of any workflow step may end its turn with a last paragraph that starts with `QUESTION FOR THE CALLER:`. The step waits, and the answer becomes the next message in the same chat. After 30 minutes without an answer the agent is told to decide by itself and to say what it assumed. It may ask 5 times in one step.
+- **An agent** of any workflow step or task may end its turn with a last paragraph that starts with `QUESTION FOR THE CALLER:`. The step waits, and the answer becomes the next message in the same chat. After 30 minutes without an answer the agent is told to decide by itself and to say what it assumed. It may ask 3 times in one step. How it asks is in `skills/needs-you/SKILL.md`, which every agent of a workflow or task gets; swarm testers and wave coordinators do not ask.
 
 Where a question shows, and where it can be answered (the first answer counts):
 

@@ -389,7 +389,7 @@ def msg(session, text):
     with _lock(session):
         st = _load(session)
         if not st: raise SystemExit(f"[agents] no native session {session}")
-        if _busy(st): return _enqueue(session, text)
+        if _busy(st) or os.environ.get("DELEGATE_MSG_QUEUE"): return _enqueue(session, text)   # set by the engine while a step runs: its turn may not have begun yet
     no = _over_budget(st["engine"])   # outside the lock: a slow check never delays a stop
     with _lock(session):
         st = _load(session)

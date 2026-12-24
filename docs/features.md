@@ -17,7 +17,9 @@
   - **Person:** the run waits for you to approve, choose or comment
   - **Repeat:** steps run again until a check passes, up to 3 rounds
   - **Changes:** collects what changed, for a reviewer to read
-- Let an agent ask you when it is missing something, and go on with your answer
+- Let an agent ask you when it is missing something, or show you a plan first, and go on with your answer
+- Bundle questions into one message, with background, choices and a recommendation
+- Show a workflow's variables, their values in a run, and which steps use them
 - Answer questions in the dashboard or in the Claude Code chat that started the run
 - Send questions to your own program, when that is what started the run
 - Run any script: Python, Node, Bash, tests or builds
@@ -55,6 +57,7 @@
 - Show every step, log, chat and cost live
 - Message an agent while it works
 - Pause, stop, resume, or restart from any step with another model
+- Switch between day, night and your computer's theme
 - Show runs beside your chat in the Claude desktop app
 
 **Control costs**

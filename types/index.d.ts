@@ -5,7 +5,7 @@ export type Card = {
   can_use: string[]; branch: string; worktree: string; pipeline: { steps: { id: string; status: string }[]; caption: string }; steps: CardStep[]; file: string; dashboard: string; dismissable: boolean; group?: string; questions?: Question[]
 }
 // What a run asks: an agent's question (answered in words) or a person step's choice (one of `signals`). `do` is the tool call that answers it.
-export type Question = { id: string; run_id: string; step: string; kind: string; question: string; show?: string; signals?: string[]; do: string }
+export type Question = { id: string; run_id: string; step: string; kind: string; question: string; about?: string; since?: number; show?: string; signals?: string[]; do: string }
 // One message of a run's agent chat, as `cards.py chat` gives it: tools are the tool names it called.
 export type ChatMessage = { role: string; text: string; tools: string[] }
 

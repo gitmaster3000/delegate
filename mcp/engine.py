@@ -1165,12 +1165,17 @@ and the result of this run only see this folder. If `pwd` shows another folder, 
 
 # Put in front of every agent prompt of a workflow run (ADR 0003): this turn is the whole job, so nothing may be left
 # running or left "for later". A question it cannot go on without reaches whoever started the run (ADR 0014, questions.py).
-# The mark stays inside a line here: an agent that repeats its instructions must not look like one that asks.
-TURN_CONTRACT = """Finish the work in this turn. Never end your turn while a command you started is still running: wait
-for its output. Never leave work "for later". Decide small things yourself and go on. Only when you cannot go on without
-something that only whoever started this run can tell you, end your turn with a last paragraph that
-starts with exactly QUESTION FOR THE CALLER: and then the question and the choices you see. The answer comes back in this
-same chat.
+def _needs_you():
+    """The rules of `skills/needs-you/SKILL.md`, as one paragraph: what every agent is told about asking the person."""
+    with open(os.path.join(PLUGIN, "skills", "needs-you", "SKILL.md")) as f: body = f.read().split("---\n", 2)[2]
+    return "\n".join(l for l in body.splitlines() if l.strip() and not l.startswith("#"))
+
+
+# The mark (questions.MARK) stays inside a line there: an agent that repeats its instructions must not look like one that asks.
+NEEDS_YOU = _needs_you()
+TURN_CONTRACT = f"""Finish the work in this turn. Never end your turn while a command you started is still running: wait
+for its output. Never leave work "for later". Decide small things yourself and go on.
+{NEEDS_YOU}
 
 """
 
@@ -2814,7 +2819,8 @@ def message_run(run_id, text, step=None, model=None, engine=None):
                             *(["-E", want_engine] if want_engine != engines.DEFAULT else []), text],
                            capture_output=True, text=True, timeout=30)
     else:
-        p = subprocess.run([AGENTS_SH, "msg", e["session"], text], capture_output=True, text=True, timeout=30)
+        env = {**os.environ, **({"DELEGATE_MSG_QUEUE": "1"} if e.get("status") == "running" else {})}   # never a turn of its own: that locks the step out
+        p = subprocess.run([AGENTS_SH, "msg", e["session"], text], capture_output=True, text=True, timeout=30, env=env)
     app_log().info(f"message_run run={run_id} step={want} session={e['session']} exit={p.returncode} chars={len(text)}")
     if p.returncode: return {"sent": False, "errors": [(p.stderr.strip().splitlines() or ["send failed"])[-1]]}
     return {"sent": True, "step": want, "session": e["session"]}
@@ -2911,6 +2917,8 @@ def step_prompts(run_id, cut=20000):
         if not m: continue
         with open(os.path.join(d, f), errors="replace") as fh: text = fh.read(cut + 1)
         text = text[:cut] + ("\n…" if len(text) > cut else "")
+        head, mid, tail = text.partition("\n\n" + NEEDS_YOU.split("\n")[0])   # a task: the rules come after the person's own words
+        if mid and not re.search(r"^Finish the work in this turn\.", head, re.M): out[m.group(1)] = {"text": head, "added": (mid + tail).strip()}; continue
         c = re.search(r"^Finish the work in this turn\..*?\n\n", text, re.S | re.M)   # the contract, in its words of any version
         out[m.group(1)] = {"text": text[c.end():], "added": text[:c.end()].strip()} if c else {"text": text, "added": ""}
     return out
@@ -3040,10 +3048,11 @@ def model_catalog(refresh=False):
     return list(SHORT_MODELS) + [m for m in found if m not in SHORT_MODELS]
 
 
-def start_task(task, model=None, tier="ro", capabilities=None, workdir=None, title=None, engine=None, group=None):
+def start_task(task, model=None, tier="ro", capabilities=None, workdir=None, title=None, engine=None, group=None, asks=True):
     """Start a task: one agent doing one job given in plain words. It uses the same machinery as start_run (new_run +
     _spawn), so stop, resume, status, cost and capabilities work unchanged. Returns start_run's shape, or
-    {"started": False, "errors": [...]} for empty text, a bad tier or a capability that is not set up."""
+    {"started": False, "errors": [...]} for empty text, a bad tier or a capability that is not set up. `asks=False`: one of
+    many agents nobody watches one by one; it is not told it can ask."""
     import capabilities as capsmod
     log = app_log()
     task = (task or "").strip()
@@ -3068,7 +3077,7 @@ def start_task(task, model=None, tier="ro", capabilities=None, workdir=None, tit
     except capsmod.CapsError as e:
         log.warning(f"start_task rejected: {e}")
         return {"started": False, "errors": [str(e)]}
-    rid = new_run(text, {"task": task}, wd, capabilities=capabilities, kind="task", task=task, title=title, group=group)
+    rid = new_run(text, {"task": task}, wd, capabilities=capabilities, kind="task", task=task, title=title, group=group, **({} if asks else {"extra": {"asks": False}}))
     pid = _spawn(rid, "run", wd)
     log.info(f"start_task run={rid} model={model} engine={engine or engines.DEFAULT} tier={tier} dir={wd} pid={pid}")
     d = os.path.join(RUNS, rid)

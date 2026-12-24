@@ -130,9 +130,19 @@ The run stops and waits for you. It can show text or pictures.
 
 Answer under **Needs you** at the top of the dashboard, or in the Claude Code chat that started the run: the question arrives there too, and the first answer counts. A person step cannot sit inside a repeat, or in a workflow started by another workflow.
 
+![The Needs you list: an agent's question with a text box, and a yes or no choice](images/needs-you.png)
+
 ### When an agent has a question
 
-An agent that cannot go on without something only you know asks you, in the same two places. Type the answer and it goes on in the same chat. If nobody answers in 30 minutes, it decides by itself and says what it assumed.
+An agent that cannot go on without something only you know asks you, in the same two places. The same works for a plan that needs your yes. Type the answer, such as "1a, 2b", and it goes on in the same chat. If nobody answers in 30 minutes, it decides by itself and says what it assumed.
+
+Every run's agents follow the same rules (`skills/needs-you/SKILL.md`), so you are not flooded:
+
+- They ask only what changes their work and is not in the files.
+- They put everything into one message, at most 3 in a step.
+- They give the background, the choices, what they recommend, and what they do if you say nothing.
+
+Questions from several runs that arrive together come into the Claude Code chat as one message.
 
 ### Side by side step
 
@@ -192,10 +202,26 @@ Two to eight agents work at the same time. Each has its own model, engine, chat,
 
 Steps run from top to bottom.
 
-- `{{vars.brief}}` puts in an input.
-- `{{steps.review.output}}` puts in the result of an earlier step.
+- A step uses variables in double braces, such as `{{vars.brief}}`. See the table below.
 - `next:` jumps to another step, or to `end`.
 - `on_error: continue` goes on when a step fails. `timeout:` sets its longest time in seconds; the default is 30 minutes.
+
+### Variables
+
+You name a workflow's variables under `vars:`, with a default, or `null` when it must be given. Whoever starts a run fills them in.
+
+| Variable | What it is | In a code step |
+|---|---|---|
+| `{{vars.brief}}` | A variable of the workflow | `$VAR_brief` |
+| `{{steps.review.output}}` | What an earlier step answered (also `.status`) | `$STEP_review_OUTPUT` |
+| `{{run.id}}` | The run's own number | `$RUN_ID` |
+| `{{run.origin}}` | The folder the run was started from | `$RUN_ORIGIN` |
+| `{{run.diff}}` | The file with the changes a Changes step collected | `$RUN_DIFF` |
+| `{{loop.i}}`, `{{loop.max}}` | The round of a repeat, and the most there can be | |
+
+- **Library:** a workflow lists its variables and which steps use each one. Pick a step to see what it uses.
+- **Runs:** **More > Show run request** lists every variable of the run with its value. A step's **Details** shows its own, and the prompt with all of them filled in.
+- Variables stay the same during a run. To change one, restart the run with another value: ask Claude, "restart that run with a different brief".
 
 ### A complete example
 
@@ -281,6 +307,14 @@ With `properties:` you state what must be true on every possible path. Delegate 
 | `swarm-test` | A web address | One table of what broke | Code that starts the testers, agent |
 | `wave` | A plan with many tasks | All tasks done in parallel, merged and checked | Code that starts other workflows and asks an agent if needed |
 
+`write-review`, step by step:
+
+![write, changes, checks, review, and again until it passes](images/workflow-write-review.png)
+
+`game-asset`, with two moments where you choose:
+
+![pictures, your choice, plan, build and review, your approval, export](images/workflow-game-asset.png)
+
 ### Swarm test
 
 Up to 8 agents use your website at the same time, each in its own Chrome window. They click and type like a visitor. Another agent merges their reports into one table: the problem, how bad it is, who found it and how to repeat it.
@@ -306,6 +340,8 @@ For several related tasks. Claude writes the plan, with the files and checks for
 | Coordinator | Decides what to do when a wave task gets stuck | Claude Sonnet | Run commands |
 
 Under **Library > Agents** you can change these or make your own: instructions, model, engine, permission, tools, skills and memory. Memory can be for all projects or for one.
+
+![The Reviewer agent: engine, model, access, memory and instructions](images/agents.png)
 
 ### Use the plans you already pay for
 
@@ -335,6 +371,10 @@ You can mix them in one workflow: a cheap API model writes, and Claude on your p
 | **Library** | See and change workflows and agents |
 | **Usage** | See spend, set limits, check plan quota |
 | **Settings** | Defaults, the daemon, secrets, connected tools, website logins |
+
+The three buttons at the top right switch between day, night and your computer's own theme.
+
+![A run that waits for an answer, with its map](images/run.png)
 
 ### Follow and steer a run
 

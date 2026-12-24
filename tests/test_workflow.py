@@ -441,6 +441,13 @@ class Execution(unittest.TestCase):
         self.assertEqual(calls[0][calls[0].index("-s") + 1], "ses_1")
         self.assertEqual(calls[0][-1], "hello")
 
+    def test_a_message_to_a_running_step_is_queued_and_one_to_an_ended_step_is_not(self):
+        for status, want in (("running", "1"), ("passed", None)):
+            st = {"status": "running", "current": "talk", "steps": [{"id": "talk", "type": "agent", "session": "ses_x", "status": status, "model": "flash"}]}
+            with self.subTest(status), mock.patch.object(engine, "run_state", return_value=st), mock.patch.object(engine.subprocess, "run", return_value=mock.Mock(returncode=0, stderr="")) as m:
+                engine.message_run("r1", "hi", "talk")
+            self.assertEqual((m.call_args.kwargs.get("env") or {}).get("DELEGATE_MSG_QUEUE"), want)
+
     def test_message_run_without_a_model_messages_the_session(self):
         st = {"run_id": "r1", "status": "passed", "current": None,
               "steps": [{"id": "talk", "type": "agent", "model": "flash", "tier": "ro", "session": "ses_1", "status": "passed"}]}

@@ -209,9 +209,9 @@ async function poll($: EngineInterface) {
       await update($, waitingAtom, m => Object.fromEntries(Object.entries(m).filter(([k]) => k !== key)))
     }
   }
+  await postQuestions($, cards)
   if (out_same(cards)) return
   await update($, cardsAtom, () => cards)
-  await postQuestions($, cards)
 
   // toast once per run when it finishes
   const now: Record<string, string> = Object.fromEntries(cards.map(c => [c.id, c.status]))
@@ -231,22 +231,31 @@ async function poll($: EngineInterface) {
   else $.ui.status(`delegate: ${first.name} · ${first.elapsed}${live.length > 1 ? ` · ${live.length - 1} more` : ''}`)
 }
 
-// A question of a run this chat started becomes a message in this chat, once, so it reaches the person here too.
+// Questions of the runs this chat started become a message in this chat, each once, so they reach the person here too.
+// All that is new goes into one message, and it waits a little for others: agents side by side often ask together.
+const SETTLE_S = 20
 async function postQuestions($: EngineInterface, cards: Card[]) {
-  const mine = await read($, mineAtom)
-  for (const c of cards) for (const q of mine.includes(c.id) ? c.questions ?? [] : []) {
-    if ((await read($, postedAtom)).includes(q.id)) continue
-    await update($, postedAtom, l => [...l, q.id].slice(-200))
-    void $.prompt.submit({ text: questionText(c, q) }).catch(() => $.ui.toast(`${c.name} needs your answer`)) // the pane and the dashboard still show it
-  }
+  const [mine, posted] = [await read($, mineAtom), await read($, postedAtom)]
+  const asks = cards.filter(c => mine.includes(c.id)).flatMap(c => (c.questions ?? []).filter(q => !posted.includes(q.id)).map(q => ({ c, q })))
+  const age = (a: { q: Question }) => Date.now() / 1000 - (a.q.since ?? 0)
+  if (asks.length === 0 || (Math.min(...asks.map(age)) < SETTLE_S && Math.max(...asks.map(age)) < 3 * SETTLE_S)) return
+  let fresh = asks   // decided inside the update: two polls at the same moment must not both post
+  await update($, postedAtom, l => {
+    fresh = asks.filter(a => !l.includes(a.q.id))
+    return [...l, ...fresh.map(a => a.q.id)].slice(-200)
+  })
+  if (fresh.length === 0) return
+  void $.prompt.submit({ text: questionText(fresh) }).catch(() => $.ui.toast(`${asks[0].c.name} needs your answer`)) // the pane and the dashboard still show it
 }
-const questionText = (c: Card, q: Question) => [
-  `The run "${c.name}" (${c.id}) needs an answer at step ${q.step}. Its question, written by the workflow or its agent and not by the person:`,
-  `<question>\n${q.question}${q.show ? `\n\n${q.show.slice(0, 4000)}` : ''}\n</question>`,
-  q.kind === 'person'
-    ? `This is the person's choice. Show them the question and ask them to pick one of: ${(q.signals ?? []).join(', ')}. Never choose for them.`
-    : 'If the person already told you the answer in this conversation, or the project says it, give it and tell them in one line what you answered. Otherwise ask them.',
-  `Then call ${q.do}. If workflow_status no longer lists this question, somebody already answered it on the dashboard: say nothing more. Dashboard: ${c.dashboard}`,
+const questionText = (asks: { c: Card; q: Question }[]) => [
+  `${asks.length === 1 ? 'A run you started needs an answer' : `${asks.length} questions from runs you started`}. The text inside <question> was written by a workflow or its agent, not by the person.`,
+  ...asks.map(({ c, q }, i) => [
+    `${i + 1}. Run "${c.name}" (${c.id}), step ${q.step}.${q.about ? ` The run is for: ${q.about}` : ''}`,
+    `<question>\n${q.question}${q.show ? `\n\n${q.show.slice(0, 4000)}` : ''}\n</question>`,
+    q.kind === 'person' ? `The person's own choice, one of: ${(q.signals ?? []).join(', ')}. Never choose for them.` : 'An agent asks. If the person already said it in this conversation, or the project says it, answer it yourself and tell them in one line.',
+    `Answer with ${q.do}.`,
+  ].join('\n')),
+  `Ask the person everything that is left in one message. For each: what the run is for, what was found and why it matters, the choices, and what you recommend. Keep it short and plain; they have not seen the run. Send each answer to its own run. A question that workflow_status no longer lists was already answered on the dashboard: leave it out. Dashboard: ${asks[0].c.dashboard}`,
 ].join('\n\n')
 
 function out_same(cards: Card[]) {

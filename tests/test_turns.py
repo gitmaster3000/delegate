@@ -87,7 +87,7 @@ class ATurnThatChangedNothingIsNotATurn(unittest.TestCase):
             res = engine.start_task("say hi", workdir=_env.TMP)
             engine.Run(res["run_id"]).execute()
         task = open(prompt_files(os.path.join(engine.RUNS, res["run_id"]), "-do.prompt.md")[0]).read()
-        self.assertEqual(task, "say hi")
+        self.assertEqual(task, "say hi\n\n" + engine.NEEDS_YOU)            # the person's words first, then how to ask them something
         self.assertNotIn(engine.TURN_CONTRACT, task)
 
 

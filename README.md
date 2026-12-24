@@ -28,9 +28,40 @@ Ask Claude in your own words:
 
 > Have 3 agents test http://localhost:3000 for 3 minutes.
 
+## See it
+
+**A question reaches you on every page**, and in the Claude Code chat that started the run.
+
+![The Needs you list with an agent's question and a yes or no choice](docs/images/needs-you.png)
+
+**Workflows are maps you can edit.** This one writes code, runs your tests and has a second model review it, up to three times:
+
+![The write-review workflow: write, changes, checks, review, and again until it passes](docs/images/workflow-write-review.png)
+
+**Costs per day and model**, with plan usage shown apart from paid credit.
+
+<details><summary>More pictures: a 3D game asset, a website test, agents, night theme</summary>
+
+A game asset: you pick a picture, agents build and check the model, you approve it.
+
+![The game-asset workflow](docs/images/workflow-game-asset.png)
+
+A website test by several agents:
+
+![The swarm-test workflow](docs/images/workflow-swarm-test.png)
+
+Agents, each with its own role, model, access, tools and memory:
+
+![The Reviewer agent and its settings](docs/images/agents.png)
+
+![The Library in the night theme](docs/images/night.png)
+
+</details>
+
 ## What it does
 
-- **Workflows** mix AI agents, your own scripts, decisions, repeats and questions to you. They are text files you can also edit on a map.
+- **Workflows** mix AI agents, your own scripts, decisions, repeats, questions to you and other workflows. They are text files you can also edit on a map. Ten come with it, for code, documents, images, game models and website tests.
+- **Agents with a role:** each has its own instructions, model, tools, skills and memory.
 - **Agents side by side:** 2 to 8 at the same time, each on its own model.
 - **Your own plans:** agents can run on your Claude or ChatGPT plan instead of paid credit, through the included [daemon](daemon/README.md).
 - **Website tests:** several agents use your site in their own Chrome windows and return one table of what broke.
@@ -43,15 +74,17 @@ Everything it can and cannot do is in the [feature list](docs/features.md).
 
 - Agents work on your computer and can change files. Use projects you can restore.
 - Prompts and code go to the companies whose models you choose.
-- It has been used mostly on a Mac.
+- It has been used mostly on a Mac, with Claude Code in the Claude desktop app.
+- The tools are a standard MCP server (`bin/delegate-mcp`), so another program that speaks MCP could drive them. That is not tested yet, and the side pane is only for Claude Code.
 
 ## More
 
 - [User guide](docs/guide.md): workflows, every kind of step, agents, costs
 - [Reference](docs/reference.md): file format, tools, settings, command line
 - [Security](SECURITY.md) and [changes](CHANGELOG.md)
+- [Contributing](CONTRIBUTING.md), and [AGENTS.md](AGENTS.md) for AI agents that work on this code
 
-Found a bug or have an idea? Open an issue. To work on the code, clone the repository and start Claude with `claude --plugin-dir <folder>`; `python3 -m pytest tests` and `node --test tests/*.test.js` run the tests. Comments that mention `docs/adr` point to design notes that are not published.
+Found a bug or have an idea? Open an issue. Feedback is very welcome.
 
 ## License
 

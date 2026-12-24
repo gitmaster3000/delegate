@@ -49,8 +49,10 @@ class AgentStep:
         model = run._step_model(a, loop)
         eng = run._step_engine(a, loop)   # "" is the default engine: the launcher is not told
         prompt = run.render(st["prompt_retry"] if loop and loop["i"] > 1 and st.get("prompt_retry") else st["prompt"], loop)
+        asks = run.state.get("kind") == "workflow" or run.req.get("asks", True)
         if run.state.get("kind") == "workflow":
             prompt = _engine.TURN_CONTRACT + prompt
+        elif asks and sid == "do": prompt += "\n\n" + _engine.NEEDS_YOU   # a task's first turn; its chat remembers it
         if os.path.realpath(run.workdir) != os.path.realpath(run.root_origin):
             prompt = _engine.WORKSPACE_NOTE.format(work=run.workdir, origin=run.root_origin) + prompt
         role = run.render(a.get("name", ""), loop) or None   # the opencode agent this step names, e.g. "reviewer"
@@ -97,7 +99,7 @@ class AgentStep:
                 if mark: run.event("debug", "agent.cmd", " ".join(c), sid)
                 code, out, err = run.turn(c, cwd, timeout, sid)
                 cost += count_turn(run, e, sid, session, err, code)
-                question = questions.in_reply(out) if code == 0 and run.state.get("kind") == "workflow" else ""
+                question = questions.in_reply(out) if code == 0 and asks else ""
                 if not question or asked > questions.MAX_PER_TURN or run.stopping or run.skipping: return code, out, err
                 asked += 1
                 reply = questions.ENOUGH if asked > questions.MAX_PER_TURN else questions.ask(run, sid, question)

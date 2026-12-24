@@ -97,7 +97,7 @@ def run(url, agents, scenarios, minutes, model, login, parent, out=print):
         # a folder each: opencode keeps one browser-use server per folder, so the folder is what ties a tester to its own Chrome
         a["dir"] = os.path.join(engine.STATE, "swarm", str(parent), f"tester-{a['n']}")
         os.makedirs(a["dir"], exist_ok=True)
-        r = engine.start_task(brief(a, url, of, minutes), model or "flash", "ro", a["capabilities"], a["dir"], title=f"Tester {a['n']}: {a['role']}")
+        r = engine.start_task(brief(a, url, of, minutes), model or "flash", "ro", a["capabilities"], a["dir"], title=f"Tester {a['n']}: {a['role']}", asks=False)
         a["run_id"] = r.get("run_id") if r.get("started") else None
         a["note"] = "" if a["run_id"] else "not started: " + "; ".join(r.get("errors") or ["unknown reason"])
     running = [a for a in testers if a["run_id"]]

@@ -22,7 +22,7 @@ def when_asked(do, found):
     def look():
         for _ in range(400):
             for q in questions.everywhere():
-                if q["question"] not in [f["question"] for f in found]:
+                if q["kind"] == "agent" and q["question"] not in [f["question"] for f in found]:
                     found.append(q); do(q); return
             time.sleep(0.02)
     t = threading.Thread(target=look, daemon=True); t.start(); return t
@@ -99,6 +99,26 @@ class Asking(Base):
         self.assertEqual(r.state["status"], "passed", r.state)
         self.assertEqual(found[0]["top"], r.id); self.assertNotEqual(found[0]["run_id"], r.id)
         self.assertTrue(sent[0]["sent"]); self.assertEqual(sent[0]["run_id"], found[0]["run_id"])
+
+
+class NeedsYou(Base):
+    """The skill every run's agents get, and what a question brings along."""
+    def test_a_task_can_ask_too_unless_nobody_watches_it(self):
+        for asks in (True, False):
+            with mock.patch.object(engine, "_spawn", return_value=1): rid = engine.start_task("paint the garden fence please", workdir=_env.TMP, asks=asks)["run_id"]
+            found, os.environ["FAKE_REPLY"] = [], ASKS
+            t = when_asked(lambda q: (os.environ.update(FAKE_REPLY="Painted."), engine.message_run(q["run_id"], "Blue")), found) if asks else None
+            try: r = engine.Run(rid); r.execute()
+            finally: os.environ.pop("FAKE_REPLY", None)
+            if t: t.join(5)
+            self.assertEqual(r.state["status"], "passed"); self.assertEqual(bool(found), asks)
+            shown = engine.step_prompts(rid)["do"]
+            self.assertEqual(shown["text"], "paint the garden fence please"); self.assertEqual(shown["added"], engine.NEEDS_YOU if asks else "")
+            if asks: self.assertEqual((found[0]["run_id"] == rid, found[0]["about"]), (True, "paint the garden fence please"))
+
+    def test_the_rules_ask_for_one_message_with_background(self):
+        for words in ("one message", "Background:", "If I hear nothing:", "recommend"): self.assertIn(words, engine.NEEDS_YOU)
+        self.assertNotIn("\n\n", engine.NEEDS_YOU)   # one paragraph: that is how the page tells it from the prompt
 
 
 class Callback(Base):

@@ -157,7 +157,8 @@ class Plan(unittest.TestCase):
 class Run(Base):
     def test_fans_out_waits_and_prints_every_report(self):
         started, states = [], {}
-        def start(task, model, tier, capabilities, workdir, title=None):
+        def start(task, model, tier, capabilities, workdir, title=None, asks=True):
+            self.assertFalse(asks)   # nobody watches the testers one by one
             rid = f"child-{len(started) + 1}"
             started.append({"task": task, "model": model, "tier": tier, "capabilities": capabilities, "dir": workdir, "title": title})
             states[rid] = iter([{"status": "running"}, {"status": "passed", "output": f"report of {rid}", "cost_usd": 0.01}])
@@ -187,7 +188,7 @@ class Run(Base):
 
     def test_a_refused_start_is_reported_and_the_others_still_run(self):
         n = [0]
-        def start(task, model, tier, capabilities, workdir, title=None):
+        def start(task, model, tier, capabilities, workdir, title=None, asks=True):
             n[0] += 1
             if n[0] == 2: return {"started": False, "errors": ["browser_use is not set up"]}
             return {"started": True, "run_id": f"child-{n[0]}"}

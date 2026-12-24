@@ -547,6 +547,15 @@ class Round3(Fixture):
         self.assertEqual(self.calls(), [])
         self.assertTrue(json.load(open(os.path.join(self.state, "native", "ses_q", "state.json")))["pid"])   # and not cleared
 
+    def test_a_message_to_a_step_whose_turn_has_not_begun_waits_for_that_turn(self):
+        self.run_turn()                                               # the session exists and is idle: the step's next turn is starting
+        before = len(self.calls())
+        with mock.patch.dict(os.environ, {"DELEGATE_STATE": self.state, "DELEGATE_MSG_QUEUE": "1"}): native.msg("ses_a", "one more thing")
+        self.assertEqual(len(self.calls()), before)                   # no turn of its own, which would lock the step out
+        self.assertEqual(open(os.path.join(self.state, "native", "ses_a", "queue.jsonl")).read().strip(), json.dumps("one more thing"))
+        self.run_turn()                                               # the step's turn runs, and the message right after it
+        self.assertEqual(len(self.calls()), before + 2)
+
     def test_delegates_own_error_lines_use_the_key_message(self):
         self.run_turn(env={"DELEGATE_ENGINE_BIN": os.path.join(self.tmp, "nope")})
         last = [json.loads(l) for l in open(os.path.join(self.state, "native", "ses_a", "events.jsonl"))][-1]

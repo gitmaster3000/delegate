@@ -6,17 +6,26 @@ Until 1.0.0 a minor bump (0.x.0) may change the workflow YAML format or the tool
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-24
+
 ### Added
+- Day, night and system themes: the switch is at the top right of the dashboard.
 - "Needs you" at the top of every dashboard page: everything a run asks, answered right there.
-- Agents can ask a question and go on with the answer in the same chat (ADR 0014).
-- Questions reach the Claude Code chat that started the run, for agents and for person steps.
+- Agents of workflows and tasks can ask a question, or show a plan for your yes, and go on with the answer in the same chat (ADR 0014).
+- The `needs-you` skill, given to every run's agents: one message, with the background, the choices and a recommendation, and at most 3 in a step.
+- Variables: the Library shows which steps use each one, and a run shows its values, as a whole and per step.
+- Pictures in the README and the guide, a contributor guide, and `AGENTS.md`.
+- Questions reach the Claude Code chat that started the run, for agents and for person steps. Questions that arrive together come as one message.
 - `workflow_run(callback=...)` posts questions to your own program on this computer.
 - A step's Log lists what its agent was told, did and said, with times.
 
 ### Fixed
+- A message sent just as a step begins waits for that step's turn. It used to start a turn of its own, and the step failed with "is running a turn".
+- The Runs list says "Waiting for you" while an agent waits for an answer.
 - A step's details show the prompt with its values filled in, not the workflow's template.
 
 ### Changed
+- A turn that fails for a technical reason is tried again by itself, and a run whose process died is started again, at most twice. `engine.py watch` prints what happens to your runs.
 - `opus` means Claude Opus 5.6 on every route, and `opus-api` and `sonnet-api` are the 5.6 models. A full name on the Claude Code engine (`claude-opus-5-5`) still runs that model.
 
 ## [0.7.0] - 2026-12-23
@@ -37,6 +46,8 @@ The first public version, under the MIT license.
 - Steps still ahead of a run that waits for you say "Not started", not "Skipped".
 - Restarting a finished run that branches starts at the step you name, not at the last one.
 - Claude Code and Codex are offered only when they are installed.
+- Review loops accept `## VERDICT: PASS` as well as bold `**VERDICT: PASS**`.
+- Every reviewer gets a fresh chat each round and is shown its previous verdict.
 
 ### Added
 - `qove-daemon` comes with Delegate (`daemon/`), so agents can run on your own Claude or ChatGPT plan with nothing extra to install. Settings has a Daemon card that shows what it found.
@@ -44,14 +55,6 @@ The first public version, under the MIT license.
 - The `decision` step (`decide:`): one model call with no tools that answers a question with exactly one of its `signals`, so `next:` can route on a judgement; a reply that is none of the words fails the step.
 - `game-asset`: three pictures you pick from, a three.js model checked from six sides, your approval or your changes, then a .blend and an FBX for Unreal (`tools/blender/glb_to_unreal.py`). It is proven that nothing is exported before you approve.
 - The "Waits for you" card shows pictures named in a person step's `show:`.
-
-### Changed
-- A chat on a Claude model keeps one Claude Code session: the next message resumes it and sends only what is new, instead of starting a new session with the whole chat pasted in as text. Claude keeps its real tool calls and file contents between messages (ADR 0006).
-- Claude is one provider in the opencode UI ("Claude") with one entry per model, named by version: Claude Fable 5.2, Claude Opus 5.5, Claude Sonnet 5.5, Claude Haiku 5.5. The `claude-code-sh` and `claude-code-ro` providers are gone: a Claude session gets the access of its agent (`build`, `sh`, `ro`), as every other model does.
-- Shipped workflows name agents: `write-review`, `write-review-docs`, `document-review` and `game-asset` run their steps as `planner`, `writer` and `reviewer`; the critic of `draft-feedback` and `image-generate` is the `reviewer` agent. Their model vars (`writer`, `reviewer`, `critic`, `planner`) are empty by default, which means the agent's own model; a model name still overrides it for one run. The default reviewer is therefore the reviewer agent's model (Sonnet), no longer Gemini.
-- Agent files live in `delegate-agents/`, not `agents/`: Claude Code reads a plugin's `agents/` folder as its own subagents.
-
-### Added
 - Waves: `workflow_run("wave", {"wave": "<name>"}, dir)` carries out a plan the architect wrote (`.delegate/waves/<name>.yaml`) with no model starting, restarting or merging the task runs by hand. Tasks run in their own worktrees; passed work is merged with checks onto branch `wave/<name>`; a `coordinator` agent (Sonnet by default, shipped as `delegate-agents/coordinator.md`) is asked only when a task did not end merged, and answers `restart`, `redo`, `accept`, `drop` or `architect`. The wave is bounded by a budget (minutes, tokens, usd, quota_pct) and writes a report (`.delegate/waves/<name>.md`) and a ledger (`.delegate/waves/<name>.ledger.json`) that a later run of the same wave picks up from. See the README's "Waves" section and the `delegate-workflows` skill, "Several tasks: you plan, the wave runs them".
 - The dashboard draws a workflow as a map: a box per step in run order, a frame around a repeating group, boxes for the inputs and the result, and lines for what a step reads. On the Workflows page the map can be edited in small ways (agent, prompt, command, rounds) and saved as your copy; on a run the same map is live, each box carrying its state, time, cost and round, and the run can be restarted from a box, a loop accepted as good enough, or paused.
 - Capabilities reach Claude models: a step on Haiku, Sonnet, Opus or Fable with a capability enabled (the browser, a connector) now gets that MCP server inside Claude Code, and only the servers its agent allows. Before, Claude steps silently had none.
@@ -66,10 +69,26 @@ The first public version, under the MIT license.
 - Token counts per step and per run (fresh tokens: input + cache write + output), shown by `workflow_status` and the run list.
 - `verify` var of `write-review` / `write-review-docs`: shell commands the engine runs before every review, so the reviewer reads their output instead of running them.
 - A workflow agent step starts with a turn contract (finish in this turn, nothing left running, nobody answers questions); an `rw` step in a loop that changes nothing is asked once more in the same chat (`step.nudge` event, step keys `changed` and `nudged`).
+- Swarm test: the `swarm-test` workflow and the `delegate-swarm-test` skill. Up to 8 agents try one website side by side, each in its own Chrome window, tiled in a grid sized from the screen, with the run bar and the drawn pointer; a last agent merges their reports into one table (finding, severity, tester, steps to reproduce, evidence). Vars: `url`, `agents`, `scenarios`, `minutes`, `model`, `login`.
+- `capabilities.window: {slot, of}` places a browser run's window in a grid cell beside the other runs' windows.
+- `wait_for_event(seconds)` for browser agents: waits and returns early only on a page error, a failed or 4xx/5xx request, an error page, a frozen page, jumping content or stalled, failed or ended audio or video; `quiet` otherwise.
+- `engine.py swarm-login <name> <count> <url>` opens kept profiles for signing in by hand, so no password reaches a model.
+- Run bar: every Chrome window a run launches shows a slim bar on top of each page with the workflow, run, current step, model, elapsed time, cost and status, refreshed every 3 seconds, plus **Open run** and **Chat** links that open the dashboard in your own browser. New endpoints `GET /bridge/bar` and `POST /bridge/open`. The bar never shows in your own Chrome profile.
+- A run's Chrome now closes by itself if its engine process dies.
+- Browser agents use the real mouse pointer. `click_at_xy` now moves the pointer to the target before pressing, and `hover_at_xy`, `drag` and `drag_path` are new, so pages get the full pointer event sequence (sliders and seek bars work). `js()` is for reading only: script clicks, `dispatchEvent`, `.submit()`, `.play()` and `.pause()` are refused with the right tool named. The agent rules say the same.
+- Agent pointer: a drawn cursor in the run's Chrome window shows where the agent's pointer is and ripples on each press.
 
-### Fixed
-- Review loops accept `## VERDICT: PASS` as well as bold `**VERDICT: PASS**`.
-- Every reviewer gets a fresh chat each round and is shown its previous verdict.
+### Changed
+- A chat on a Claude model keeps one Claude Code session: the next message resumes it and sends only what is new, instead of starting a new session with the whole chat pasted in as text. Claude keeps its real tool calls and file contents between messages (ADR 0006).
+- Claude is one provider in the opencode UI ("Claude") with one entry per model, named by version: Claude Fable 5.2, Claude Opus 5.5, Claude Sonnet 5.5, Claude Haiku 5.5. The `claude-code-sh` and `claude-code-ro` providers are gone: a Claude session gets the access of its agent (`build`, `sh`, `ro`), as every other model does.
+- Shipped workflows name agents: `write-review`, `write-review-docs`, `document-review` and `game-asset` run their steps as `planner`, `writer` and `reviewer`; the critic of `draft-feedback` and `image-generate` is the `reviewer` agent. Their model vars (`writer`, `reviewer`, `critic`, `planner`) are empty by default, which means the agent's own model; a model name still overrides it for one run. The default reviewer is therefore the reviewer agent's model (Sonnet), no longer Gemini.
+- Agent files live in `delegate-agents/`, not `agents/`: Claude Code reads a plugin's `agents/` folder as its own subagents.
+- The runs pane in Claude reads like Claude's own Background tasks: groups "Needs you", "Running" and "Finished" (which folds away), one quiet row per run with a short name and how long it ran, and a stop button on a running row. Steps, cost, branch and actions appear only when a row is opened; the workflow description and the full task text are no longer repeated on every run.
+- `workflow_run` and `task_run` take a `title`: the run's short name in the pane. Without one, a run is named by the first words of what it was asked.
+- New `cards.py stop <run_id>`; card JSON gains `name` and `elapsed` and drops `description`.
+- Every run with `browser_use` on the Delegate profile now drives a Chrome of its own: its own profile folder (`chrome-profiles/run-<run id>`), its own port (recorded in the run's state) and its own window named after the workflow and run. Parallel runs no longer share tabs, cookies or a login. The Chrome is closed and its profile folder removed when the run ends.
+- `capabilities.profile: "delegate:<name>"` uses a kept profile (`chrome-profiles/<name>`) that stays signed in between runs and is never deleted. One run at a time may use a name; a second run is refused with a plain message.
+- The browser-use MCP entry in the generated opencode config is now `browser.py mcp`, which picks the port of the folder it is started in. The opencode service must be restarted once (when no run is active) to load it.
 
 ## [0.6.0] - 2026-11-13
 
@@ -98,30 +117,6 @@ The first public version, under the MIT license.
 - A key saved on the dashboard goes to `<state>/.env` instead of the plugin folder, which an update replaces. Key order: plugin setting, `<state>/.env`, `<plugin>/.env`, the old location.
 - `opencode.json` no longer holds paths of one machine; the Claude-subscription providers are left out of the generated config until their node package is installed, so OpenRouter models need no Node.
 - `budget_gate.py` finds the skill inside the plugin instead of `~/.claude/skills`.
-
-## [Unreleased]
-
-## [0.7.0] - 2026-12-23
-
-The first public version, under the MIT license.
-
-### Changed
-- The runs pane in Claude reads like Claude's own Background tasks: groups "Needs you", "Running" and "Finished" (which folds away), one quiet row per run with a short name and how long it ran, and a stop button on a running row. Steps, cost, branch and actions appear only when a row is opened; the workflow description and the full task text are no longer repeated on every run.
-- `workflow_run` and `task_run` take a `title`: the run's short name in the pane. Without one, a run is named by the first words of what it was asked.
-- New `cards.py stop <run_id>`; card JSON gains `name` and `elapsed` and drops `description`.
-- Every run with `browser_use` on the Delegate profile now drives a Chrome of its own: its own profile folder (`chrome-profiles/run-<run id>`), its own port (recorded in the run's state) and its own window named after the workflow and run. Parallel runs no longer share tabs, cookies or a login. The Chrome is closed and its profile folder removed when the run ends.
-- `capabilities.profile: "delegate:<name>"` uses a kept profile (`chrome-profiles/<name>`) that stays signed in between runs and is never deleted. One run at a time may use a name; a second run is refused with a plain message.
-- The browser-use MCP entry in the generated opencode config is now `browser.py mcp`, which picks the port of the folder it is started in. The opencode service must be restarted once (when no run is active) to load it.
-
-### Added
-- Swarm test: the `swarm-test` workflow and the `delegate-swarm-test` skill. Up to 8 agents try one website side by side, each in its own Chrome window, tiled in a grid sized from the screen, with the run bar and the drawn pointer; a last agent merges their reports into one table (finding, severity, tester, steps to reproduce, evidence). Vars: `url`, `agents`, `scenarios`, `minutes`, `model`, `login`.
-- `capabilities.window: {slot, of}` places a browser run's window in a grid cell beside the other runs' windows.
-- `wait_for_event(seconds)` for browser agents: waits and returns early only on a page error, a failed or 4xx/5xx request, an error page, a frozen page, jumping content or stalled, failed or ended audio or video; `quiet` otherwise.
-- `engine.py swarm-login <name> <count> <url>` opens kept profiles for signing in by hand, so no password reaches a model.
-- Run bar: every Chrome window a run launches shows a slim bar on top of each page with the workflow, run, current step, model, elapsed time, cost and status, refreshed every 3 seconds, plus **Open run** and **Chat** links that open the dashboard in your own browser. New endpoints `GET /bridge/bar` and `POST /bridge/open`. The bar never shows in your own Chrome profile.
-- A run's Chrome now closes by itself if its engine process dies.
-- Browser agents use the real mouse pointer. `click_at_xy` now moves the pointer to the target before pressing, and `hover_at_xy`, `drag` and `drag_path` are new, so pages get the full pointer event sequence (sliders and seek bars work). `js()` is for reading only: script clicks, `dispatchEvent`, `.submit()`, `.play()` and `.pause()` are refused with the right tool named. The agent rules say the same.
-- Agent pointer: a drawn cursor in the run's Chrome window shows where the agent's pointer is and ripples on each press.
 
 ## [0.4.0] - 2026-11-11
 

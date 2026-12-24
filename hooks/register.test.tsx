@@ -578,7 +578,7 @@ test('a run that waits for an answer is under Blocked, where Clear all cannot ta
   await ui.unmount()
 })
 
-const ASK = { id: 'r/paint/1/5', run_id: CARD.id, step: 'paint', kind: 'agent', question: 'Red or blue?', do: `workflow_message(${CARD.id}, <the answer>, step=paint)` }
+const ASK = { id: 'r/paint/1/5', run_id: CARD.id, step: 'paint', kind: 'agent', question: 'Red or blue?', about: 'Paint the fence', since: 1, do: `workflow_message(${CARD.id}, <the answer>, step=paint)` }
 
 test('a question goes, once, to the chat that started the run', async ($, on) => {
   const said: string[] = []
@@ -599,4 +599,16 @@ test('a question goes, once, to the chat that started the run', async ($, on) =>
   expect(said.length).toBe(1)
   expect(said[0]).toContain('Red or blue?')
   expect(said[0]).toContain('workflow_message')
+  expect(said[0]).toContain('Paint the fence')
+  // two at once: one message; one just asked waits for others
+  const ask = (n: number, since: number) => ({ ...ASK, id: `r/paint/${n}/${since}`, question: `Question ${n}?`, since })
+  const now = Date.now() / 1000
+  card = { ...CARD, status: 'waiting', elapsed: '3s', questions: [ask(2, now)] }
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect(said.length).toBe(1)
+  card = { ...CARD, status: 'waiting', elapsed: '4s', questions: [ask(2, now - 40), ask(3, now - 30)] }
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect(said.length).toBe(2)
+  expect(said[1]).toContain('Question 2?')
+  expect(said[1]).toContain('Question 3?')
 })

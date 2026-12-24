@@ -10,7 +10,7 @@ import engine
 
 MARK = "QUESTION FOR THE CALLER:"
 WAIT_S = 1800        # an agent's question nobody answers must not hold a run for ever: after this it decides itself
-MAX_PER_TURN = 5     # questions one step execution may ask before it is told to decide itself
+MAX_PER_TURN = 3     # questions one step execution may ask before it is told to decide itself
 POLL = 0.5
 NO_ANSWER = "No answer came. Decide yourself, go on, and say in your report what you assumed."
 ENOUGH = "You have asked enough questions. Decide yourself, go on, and say in your report what you assumed."
@@ -31,6 +31,16 @@ def _walk(items):
         yield from _walk(e.get("steps"))
 
 
+def _about(run_id, st):
+    """What a run is for, in its starter's own words, so a question can be answered without opening the run."""
+    try:
+        with open(os.path.join(engine.run_dir(run_id), "request.json")) as f: req = json.load(f)
+    except (OSError, ValueError): return ""
+    words = req.get("task") or next((str(v) for v in (req.get("vars") or {}).values() if len(str(v or "").split()) > 3), "")
+    text = " ".join((words or (engine.read_yaml(req.get("yaml") or "") or {}).get("description") or "").split())
+    return text[:240] + ("…" if len(text) > 240 else "")
+
+
 def open_questions(run_id, state=None):
     """The questions a run and the runs it started wait on now: [{"run_id", "step", "id", "kind", "question", "since", "do"}].
     `kind` is "agent" (answer in your own words with workflow_message) or "person" (a choice, with its `signals`, for workflow_answer)."""
@@ -39,14 +49,16 @@ def open_questions(run_id, state=None):
         w = st.get("waiting") or {}
         signals = w.get("signals") or []
         return [{"run_id": run_id, "step": w.get("step"), "id": f"{run_id}/{w.get('step')}/{w.get('since')}", "kind": "person", "question": w.get("question") or "",
-                 "show": w.get("show") or "", "signals": signals, "since": w.get("since"),
+                 "about": _about(run_id, st), "show": w.get("show") or "", "signals": signals, "since": w.get("since"),
                  "do": f"ask the person, then workflow_answer({run_id}, <their choice: {', '.join(signals)}>, note=<their words>)"}] if w.get("step") else []
     if st.get("status") != "running": return []
     out = []
+    about = None
     for e in _walk(st.get("steps")):
         q = e.get("asking")
         if q and not os.path.exists(_path(run_id, e["id"], q["n"])):
-            out.append({"run_id": run_id, "step": e["id"], "id": f"{run_id}/{e['id']}/{q['n']}/{q['since']}", "kind": "agent", "question": q["question"], "since": q["since"],
+            if about is None: about = _about(run_id, st)
+            out.append({"run_id": run_id, "step": e["id"], "about": about, "id": f"{run_id}/{e['id']}/{q['n']}/{q['since']}", "kind": "agent", "question": q["question"], "since": q["since"],
                         "do": f"workflow_message({run_id}, <the answer>, step={e['id']})"})
         if e.get("child_run") and e.get("status") == "running":
             try: out += open_questions(e["child_run"])
