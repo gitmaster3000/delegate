@@ -5,6 +5,7 @@ import json, os, sys, time, traceback
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import engine
 import engines
+import questions
 _engine = engine   # a tool with an `engine` argument reaches the module by this name
 from mcp.server.fastmcp import FastMCP
 
@@ -32,6 +33,8 @@ def _brief(st):
     if st.get("paused"): out["paused"] = True
     out["elapsed_s"] = round((st.get("ended") or time.time()) - st["started"], 1) if st.get("started") else None
     out["ui"] = engine.ui_url("workflows", st["run_id"])
+    asked = questions.open_questions(st["run_id"], st) if st.get("run_id") else []
+    if asked: out["questions"] = asked
     out["steps"] = [step(e) for e in st.get("steps", [])]
     if st.get("status") in ("passed", "failed", "stopped", "crashed"): out["output"] = st.get("output")
     return out
@@ -39,7 +42,7 @@ def _brief(st):
 
 @mcp.tool()
 def workflow_run(workflow: str, vars: dict | None = None, dir: str | None = None, capabilities: dict | None = None, title: str | None = None,
-                 engine: str | None = None, model: str | None = None, group: str | None = None) -> dict:
+                 engine: str | None = None, model: str | None = None, group: str | None = None, callback: str | None = None) -> dict:
     """Start one of the user's saved workflows in the background and return its run_id at once. Poll workflow_status, read
     workflow_logs. `workflow` is a name from workflow_list; you cannot pass or change workflow YAML here (the user writes
     workflows; edit a file only when the user explicitly asks). `vars` fills the workflow's declared vars (see workflow_list,
@@ -50,8 +53,11 @@ def workflow_run(workflow: str, vars: dict | None = None, dir: str | None = None
     runs (one run at a time per name). `title` is a short name for the run, 3 to 6 words ("Fix the login form"), shown
     in the runs pane; give one. `engine` ("opencode", "claude-code" or "codex") and `model` are the default of the workflow's agent steps
     for this run only (they win over saved picks and filled-in models); a pair the engine cannot run refuses the run.
-    `group` files the run under a heading in the Runs list."""
-    return _engine.start_run(workflow, vars, dir, capabilities, title, engine=engine, model=model, group=group)
+    `group` files the run under a heading in the Runs list. The run can ask you: a question of an agent, or a choice for the
+    person, comes back from workflow_wait and workflow_status as `questions`, each with the call that answers it (`do`), and
+    in Claude Code it is also posted into this chat. `callback` is for a program, not for you: an http address on this
+    computer that gets every question as a POST."""
+    return _engine.start_run(workflow, vars, dir, capabilities, title, engine=engine, model=model, group=group, callback=callback)
 
 
 @mcp.tool()
@@ -109,6 +115,8 @@ def workflow_output(run_id: str, step: str | None = None, max_chars: int = 8000)
 def workflow_message(run_id: str, text: str, step: str | None = None) -> dict:
     """Talk to the agent of the step that is running now (or of `step`): your text goes into that step's session, like the user
     typing in the chat. Use it to steer, correct or answer a running agent. Then read the reply with workflow_transcript.
+    When an agent waits on a question (`questions`), your text is its answer: give it only what you know from the person or
+    the project; when it is theirs to decide, ask them first.
     Refused for a finished run or a shell/diff step."""
     return engine.message_run(run_id, text, step)
 
@@ -194,7 +202,7 @@ def workflow_accept(run_id: str, loop: str | None = None) -> dict:
 @mcp.tool()
 def workflow_wait(run_id: str, timeout_s: int = 120) -> dict:
     """Wait for the next thing to happen in a run: returns as soon as a step ends, a loop starts a round, the run ends
-    or pauses, or `timeout_s` passed. Gives `changed`, `status`, `current`, the new events and `in_step_s`. Use this
+    or pauses, an agent or a step asks something (`questions`, each with the call that answers it), or `timeout_s` passed. Gives `changed`, `status`, `current`, the new events and `in_step_s`. Use this
     instead of polling workflow_status."""
     import stats
     return stats.wait(run_id, timeout_s)

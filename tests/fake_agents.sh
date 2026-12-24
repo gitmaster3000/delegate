@@ -43,7 +43,7 @@ elif [ -n "${FAKE_REPLY:-}" ]; then
 else
 case "$title" in
   *review*|*critique*|*check*) n=$(grep -cE "review|critique|check" "$FAKE_DIR/calls"); if [ "$n" -ge "${FAKE_PASS_ON:-2}" ]; then echo "VERDICT: PASS"; else echo "VERDICT: FAIL"; echo "a.py:1: bad. fix."; fi;;
-  *write*) echo "wrote [$prompt]" | head -c 300; echo "changed" >> "${FAKE_WORK:-/dev/null}";;
+  *write*) echo "wrote [$prompt]" | head -c 4000; echo "changed" >> "${FAKE_WORK:-/dev/null}";;
   *) echo "out of $title";;
 esac
 fi

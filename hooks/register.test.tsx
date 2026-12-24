@@ -577,3 +577,26 @@ test('a run that waits for an answer is under Blocked, where Clear all cannot ta
   expect(await ui.find({ type: 'Button', text: /^Clear all$/ })).toBeUndefined()
   await ui.unmount()
 })
+
+const ASK = { id: 'r/paint/1/5', run_id: CARD.id, step: 'paint', kind: 'agent', question: 'Red or blue?', do: `workflow_message(${CARD.id}, <the answer>, step=paint)` }
+
+test('a question goes, once, to the chat that started the run', async ($, on) => {
+  const said: string[] = []
+  let card: unknown = { ...CARD, status: 'running', questions: [] }
+  wire($, on, () => [card])
+  on('prompt.submit', (_, e: any) => { said.push(e.text); return { text: e.text } as any })
+  on('ui.toast', () => ({ value: undefined }) as any)
+  on('tool.call', () => ({ result: JSON.stringify({ started: true, run_id: CARD.id }) }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  card = { ...CARD, status: 'waiting', questions: [ASK] }
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect(said.length).toBe(0) // another chat started it
+  await $.tool.call({ tool: 'mcp__plugin_delegate_delegate__workflow_run', workflow: 'x' } as any)
+  card = { ...CARD, status: 'waiting', elapsed: '1s', questions: [ASK] }
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  card = { ...CARD, status: 'waiting', elapsed: '2s', questions: [ASK] }
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect(said.length).toBe(1)
+  expect(said[0]).toContain('Red or blue?')
+  expect(said[0]).toContain('workflow_message')
+})

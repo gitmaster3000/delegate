@@ -73,10 +73,13 @@ export function continued(last, prompt) {
 // The opencode chat a call belongs to. A call that offers no tools is opencode's own (a title, a summary), not a turn.
 const chatOf = (call) => (call?.tools?.length ? call.headers?.["x-opencode-session-id"] : undefined)
 
+const NEWEST = { opus: "claude-opus-5-6" } // Claude Code's own short name still means the Opus before it
+
 // Wraps a provider made by createClaudeCode: same shape, but every model starts without the caller's session
 // variables, and its calls run in the session's folder, with the tools and MCP servers the session's agent allows, in
 // the chat's own Claude session. A folder, variable or tool list set in the settings on purpose wins.
-export function withLaunchSettings(base, inherited = process.env, bridge = undefined) {
+export function withLaunchSettings(create, inherited = process.env, bridge = undefined) {
+  const base = Object.assign((id, settings) => create(NEWEST[id] ?? id, settings), create)
   const chats = new Map() // opencode chat -> seen(), kept only while its last call finished
   const model = (id, settings = {}) => {
     const strip = strippedEnv(inherited)

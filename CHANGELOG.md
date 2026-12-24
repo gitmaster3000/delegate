@@ -6,6 +6,19 @@ Until 1.0.0 a minor bump (0.x.0) may change the workflow YAML format or the tool
 
 ## [Unreleased]
 
+### Added
+- "Needs you" at the top of every dashboard page: everything a run asks, answered right there.
+- Agents can ask a question and go on with the answer in the same chat (ADR 0014).
+- Questions reach the Claude Code chat that started the run, for agents and for person steps.
+- `workflow_run(callback=...)` posts questions to your own program on this computer.
+- A step's Log lists what its agent was told, did and said, with times.
+
+### Fixed
+- A step's details show the prompt with its values filled in, not the workflow's template.
+
+### Changed
+- `opus` means Claude Opus 5.6 on every route, and `opus-api` and `sonnet-api` are the 5.6 models. A full name on the Claude Code engine (`claude-opus-5-5`) still runs that model.
+
 ## [0.7.0] - 2026-12-23
 
 The first public version, under the MIT license.

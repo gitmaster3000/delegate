@@ -9,7 +9,7 @@ A run lives in $DELEGATE_STATE/runs/<run_id>/ (default ~/.local/state/delegate):
   diff.patch     changes made since the run started (written by `diff` steps)
 Application diagnostics (debug/info/error with tracebacks, all runs, all tools) go to $DELEGATE_STATE/delegate.log.
 
-CLI: engine.py run <run_id> | resume <run_id> | validate <file.yaml> | verify <file.yaml> [project_dir] | doctor | triggers | fire
+CLI: engine.py run <run_id> | resume <run_id> | validate <file.yaml> | verify <file.yaml> [project_dir] | doctor | triggers | fire | watch
      | ui-url [view [run_id]] | ensure-ui | account-add <name> | ui-port | ui-host | swarm | swarm-login <name> <count> <url>"""
 import contextlib, copy, fcntl, hashlib, json, logging, logging.handlers, os, re, signal, subprocess, sys, tempfile, threading, time, traceback
 from datetime import datetime
@@ -39,6 +39,14 @@ MEMORY_KINDS = {"none", "agent", "project", "both"}
 SKILLS_CHAR_LIMIT = 12000   # total skill text over this: the rest are listed with their path instead of their full text
 MEMORY_CHAR_LIMIT = 4000    # each memory text in the prompt is cut to its last this many characters
 DEFAULT_TIMEOUT = 1800
+RETRY_WAITS = (15, 60, 180)   # seconds before each new try of a turn that failed for a technical reason
+# what agents.sh says when the turn, not the work, went wrong: the next try usually succeeds. A spent budget, a wrong key or an interrupted
+# turn (a person or the run's cap ended it) is not here.
+TECHNICAL = re.compile(r"config not applied yet|Model unavailable|JSONDecodeError|Invalid JSON input|overloaded|rate.?limit"
+                       r"|(?:status|error|http)\D{0,12}(?:429|5\d\d)\b|ECONN|ETIMEDOUT|socket hang up|fetch failed|connection (?:error|reset|refused|closed)", re.I)
+TRY_AGAIN = ("The last turn broke off for a technical reason, not because of your work. If you had already begun, go on where you stopped and do not "
+             "repeat what is done. If this is the first you see of it, this is the task:\n\n")
+AUTO_RESUMES = 2   # times a run whose process died is started again without anybody asking
 CHILD_POLL = 1.0   # seconds between looks at a workflow step's child run (tests set it to 0.05)
 # The Claude subscription aliases: a run of one of these spends quota, not money, so its list price only estimates quota.
 SUB_MODELS = ("haiku", "sonnet", "opus", "fable")
@@ -1156,9 +1164,13 @@ and the result of this run only see this folder. If `pwd` shows another folder, 
 """
 
 # Put in front of every agent prompt of a workflow run (ADR 0003): this turn is the whole job, so nothing may be left
-# running or left "for later", and no question will be answered.
+# running or left "for later". A question it cannot go on without reaches whoever started the run (ADR 0014, questions.py).
+# The mark stays inside a line here: an agent that repeats its instructions must not look like one that asks.
 TURN_CONTRACT = """Finish the work in this turn. Never end your turn while a command you started is still running: wait
-for its output. Never leave work "for later"; nobody answers questions, so decide and go on.
+for its output. Never leave work "for later". Decide small things yourself and go on. Only when you cannot go on without
+something that only whoever started this run can tell you, end your turn with a last paragraph that
+starts with exactly QUESTION FOR THE CALLER: and then the question and the choices you see. The answer comes back in this
+same chat.
 
 """
 
@@ -1245,6 +1257,8 @@ class Run:
         self.child_run = None   # the child run a workflow step is waiting for, so `stop` can reach it
         self.stopping = False
         self.skipping = False   # stop this step only: the run goes on with the next one
+        self.asking = set()     # the steps whose agent waits for an answer now (questions.py)
+        self.retrying = 0       # turns waiting for their next try
         self.child_counted = {}   # child run id -> cost/quota/tokens already folded in, so a resumed child is counted once
         self._resumed_children = set()   # step ids whose recorded child this process already tried to resume
         self.base_tree = None
@@ -1715,15 +1729,42 @@ class Run:
             self.child = next(iter(self.procs), None)
         return p.returncode, out, err
 
+    def turn(self, cmd, cwd, timeout, sid):
+        """`sh` for an agent's turn (`cmd` ends with the prompt file): one that failed for a technical reason is tried again
+        in the same chat after a wait, all tries inside the step's one time limit. The errors of every try are returned: the
+        last figures in them are the session's totals."""
+        deadline, errs = time.time() + timeout, []
+        for wait in (*RETRY_WAITS, None):
+            code, out, err = self.sh(cmd, cwd, max(1, deadline - time.time()))
+            errs.append(err)
+            why = (plain(err).strip().splitlines() or [""])[-1][:300]
+            if code in (0, 124) or wait is None or not TECHNICAL.search(why) or time.time() + wait >= deadline: break
+            with self.lock:
+                self.index[sid]["retries"] = self.index[sid].get("retries", 0) + 1
+                self.retrying += 1
+            self.event("warn", "step.retry", f"{why}; trying again in {wait}s", sid)
+            self.save()
+            until = time.time() + wait
+            while time.time() < until and not (self.stopping or self.skipping): time.sleep(min(1, wait))
+            with self.lock: self.retrying -= 1
+            if self.stopping or self.skipping: break
+            if len(errs) == 1:
+                with open(cmd[-1]) as f: again = TRY_AGAIN + f.read()
+                cmd = [*cmd[:-1], cmd[-1][:-3] + ".again.md"]
+                with open(cmd[-1], "w") as f: f.write(again)
+        return code, out, "\n".join(e for e in errs if e)
+
     def _wait_child(self, child, sid, timeout):
         """Wait for a child run to end: return its final state and whether the step timed out. While waiting, ask the
         child to stop at every look once the run is stopping or this step is being skipped (a child still `starting`
         refuses a stop, so keep asking). A new and a resumed child both wait here."""
+        import questions
         deadline, timed_out, cst = time.time() + timeout, False, {}
         while True:
             cst = run_state(child)
             if cst.get("status") not in ("starting", "running"): break
             if self.stopping or self.skipping or timed_out: stop_run(child)
+            elif questions.open_questions(child, cst): deadline += CHILD_POLL   # waiting for an answer is not the child's work time
             elif time.time() > deadline:
                 timed_out = True
                 self.event("warn", "step.timeout", f"child {child} still running after {timeout}s; stopping it", sid)
@@ -2074,6 +2115,12 @@ class Run:
         self._retire_worktree()
         self.save()
         self._notify({"type": "run_ended", "run_id": self.id})
+        if self.state["status"] == "waiting" and self.req.get("callback"):   # saved first: the answer may come at once
+            import questions
+            w = self.state.get("waiting") or {}
+            questions.post(self.req["callback"], {"event": "question", "kind": "person", "run_id": self.id, "workflow": self.doc.get("name", ""), "step": w.get("step"), "question": w.get("question"),
+                                                  "show": w.get("show"), "signals": w.get("signals"),
+                                                  "answer_with": {"post": "/wf/answer", "body": {"id": self.id, "signal": "<one of signals>", "note": "<optional>"}}}, self)
 
     def _retire_worktree(self):
         """Run is over: commit whatever the agents left on branch delegate/<run id>, then delete the temp worktree. The branch keeps the work."""
@@ -2105,7 +2152,7 @@ class Run:
     def stop_step(self):
         """End the step running now and go on with the next: its command is ended and its agent interrupted. What it
         wrote so far is its output. Nothing happens between steps."""
-        if self.procs:
+        if self.procs or self.asking:
             self.skipping = True
             for p in list(self.procs):
                 try: os.killpg(p.pid, signal.SIGTERM)
@@ -2116,6 +2163,7 @@ class Run:
         elif self.child_run:   # a workflow step: stop the child it waits for; the wait loop then ends the step as stopped
             self.skipping = True
             stop_run(self.child_run)
+        elif self.retrying: self.skipping = True   # between two tries of a turn: the next one does not start
 
 
 class Stopped(Exception): pass
@@ -2291,7 +2339,7 @@ def _parent_trace(run_id):
     except ValueError: return None
 
 
-def start_run(workflow, vars_=None, workdir=None, capabilities=None, title=None, parent=None, trigger=None, engine=None, model=None, group=None):
+def start_run(workflow, vars_=None, workdir=None, capabilities=None, title=None, parent=None, trigger=None, engine=None, model=None, group=None, callback=None):
     """Start a saved workflow by name. Returns {"started": True, run_id...} or {"started": False, "errors": [...]}.
     `capabilities` is this run's own parameter: {name: enabled|disabled}; it is refused when it turns on a capability
     that is not set up. `parent` is {"run_id", "step", "depth", "origin", "own_worktree"} when a workflow step or the
@@ -2300,12 +2348,18 @@ def start_run(workflow, vars_=None, workdir=None, capabilities=None, title=None,
     `delegate/<child id>`, branched from the HEAD of the folder it is started in (the wave runner's tasks).
     `trigger` is {"workflow", "index", "kind", "reason"} when a trigger starts this run; it is kept in the run's state.
     `engine` and `model` are the pick made where the run is started: the default of its agent steps for this run only. They win over
-    the saved picks and over models filled in as vars; a pair the engine cannot run is refused in one plain line."""
+    the saved picks and over models filled in as vars; a pair the engine cannot run is refused in one plain line.
+    `callback` is an http address on this computer that gets each question of the run (questions.py); a child has its parent's."""
     import capabilities as capsmod
+    import questions
     log = app_log()
     try:
         if not re.fullmatch(r"[A-Za-z0-9_-]+", (workflow or "").strip()):
             raise WorkflowError("`workflow` must be the name of a saved workflow (see workflow_list); inline YAML is not accepted")
+        if parent and not callback:
+            try: callback = json.load(open(os.path.join(RUNS, parent["run_id"], "request.json"))).get("callback")
+            except (OSError, ValueError): pass
+        if callback and questions.callback_error(callback): raise WorkflowError(questions.callback_error(callback))
         depth = parent["depth"] + 1 if parent else 0
         if depth > MAX_DEPTH: raise WorkflowError(f"workflows are nested more than {MAX_DEPTH} deep")
         text = load_named(workflow.strip())
@@ -2346,7 +2400,7 @@ def start_run(workflow, vars_=None, workdir=None, capabilities=None, title=None,
     rid = new_run(text, {k: v for k, v in (vars_ or {}).items() if str(v).strip() != ""}, wd, named_path(workflow.strip()), capabilities=capabilities, title=title, group=group,
                   extra={**({"parent": parent["run_id"], "parent_step": parent["step"], "depth": depth, "origin": parent.get("origin"),
                             "worktree": bool(parent.get("own_worktree")),
-                            "trace": _parent_trace(parent["run_id"])} if parent else {}), **({"trigger": trigger} if trigger else {})})   # own_worktree: the child branches from the folder it starts in, not the parent's
+                            "trace": _parent_trace(parent["run_id"])} if parent else {}), **({"trigger": trigger} if trigger else {}), **({"callback": callback} if callback else {})})   # own_worktree: the child branches from the folder it starts in, not the parent's
     pid = _spawn(rid, "run", wd)
     log.info(f"start_run run={rid} workflow={workflow} dir={wd} pid={pid}")
     d = os.path.join(RUNS, rid)
@@ -2377,6 +2431,33 @@ def resume_run(run_id):
     _atomic(os.path.join(run_dir(run_id), "state.json"), json.dumps(new_state, indent=1))
     app_log().info(f"resume_run run={run_id} pid={pid}")
     return {"resumed": True, "run_id": run_id}
+
+
+def auto_resumed(run_id: str) -> int:
+    """How often a run was started again after its process died. A file of its own: the restarted run writes state.json anew."""
+    try: return int(open(os.path.join(run_dir(run_id), "auto_resumed")).read())
+    except (OSError, ValueError): return 0
+
+
+def recover_crashed() -> list[str]:
+    """Start again the runs whose own process died in the last hour (a crash, a restarted computer), each at most
+    AUTO_RESUMES times. A child run is left to its parent. Returns the ids. Called by the dashboard's tick."""
+    back = []
+    with _triggers_lock(wait=False) as mine:   # two dashboards never start the same run
+        if not mine or not os.path.isdir(RUNS): return back
+        for rid in os.listdir(RUNS):
+            path = os.path.join(RUNS, rid, "state.json")
+            try:
+                if time.time() - os.path.getmtime(path) > 3600: continue
+                st = run_state(rid)
+            except (OSError, ValueError): continue
+            n = auto_resumed(rid)
+            if st.get("status") != "crashed" or st.get("parent") or n >= AUTO_RESUMES or not os.path.exists(path): continue
+            if os.path.exists(os.path.join(RUNS, rid, "pause")): continue   # a person is holding it
+            _atomic(os.path.join(RUNS, rid, "auto_resumed"), str(n + 1))
+            if not resume_run(rid).get("resumed"): continue
+            app_log().info(f"recover_crashed run={rid} time={n + 1}"); back.append(rid)
+    return back
 
 
 def answer_run(run_id: str, signal: str, note: str | None = None, by: str | None = None) -> dict:
@@ -2701,6 +2782,15 @@ def message_run(run_id, text, step=None, model=None, engine=None):
     text = (text or "").strip()
     if not text: return {"sent": False, "errors": ["empty message"]}
     st = run_state(run_id)
+    # an agent that waits for an answer (in this run, or without `step` in one it started) gets the text as its answer
+    import questions
+    asked = [q for q in questions.open_questions(run_id, st) if q["kind"] == "agent" and (step is None or not step or (q["run_id"], q["step"]) == (run_id, step))]
+    if len(asked) > 1: return {"sent": False, "errors": ["several agents wait for an answer; name the step: " + ", ".join(q["do"] for q in asked)]}
+    if asked:
+        q = asked[0]
+        if not questions.answer(q["run_id"], q["step"], q["id"].split("/")[2], text): return {"sent": False, "errors": ["this question was just answered"]}
+        app_log().info(f"message_run run={q['run_id']} step={q['step']} answered a question chars={len(text)}")
+        return {"sent": True, "step": q["step"], "run_id": q["run_id"], "answered": q["question"]}
     def walk(items):
         for e in items:
             yield e
@@ -2803,6 +2893,29 @@ def transcript(run_id, step=None, last=6, max_chars=1500):
     return {"step": e["id"], "session": e["session"], "run_status": st.get("status"), "messages": list(reversed(out))}
 
 
+def _said_at(part, message):
+    """{"at": epoch seconds} of a message part, from its own time or its message's; {} when neither has one."""
+    for x in (part, message):
+        t = x.get("time")
+        t = t.get("created") if isinstance(t, dict) else None
+        if isinstance(t, (int, float)): return {"at": round(t / 1000, 3)}
+    return {}
+
+
+def step_prompts(run_id, cut=20000):
+    """{step id: {"text", "added"}} for every agent step of a run that started: what its agent was told in the latest round,
+    filled in; `added` is what Delegate put in front of the workflow's own words (the workspace, the memory, the contract)."""
+    d, out = os.path.join(run_dir(run_id), "steps"), {}
+    for f in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+        m = re.fullmatch(r"\d+-(.+)\.prompt\.md", f)
+        if not m: continue
+        with open(os.path.join(d, f), errors="replace") as fh: text = fh.read(cut + 1)
+        text = text[:cut] + ("\n…" if len(text) > cut else "")
+        c = re.search(r"^Finish the work in this turn\..*?\n\n", text, re.S | re.M)   # the contract, in its words of any version
+        out[m.group(1)] = {"text": text[c.end():], "added": text[:c.end()].strip()} if c else {"text": text, "added": ""}
+    return out
+
+
 def conversation(run_id, step=None):
     """The whole chat of a step's agent session (default: the running step, else the last agent step that ran), oldest
     first, for a page that draws it: {"step", "session", "messages": [{"role", "parts": [...]}]}. A part is what was
@@ -2820,7 +2933,7 @@ def conversation(run_id, step=None):
         for p in content if isinstance(content, list) else []:
             if not isinstance(p, dict): continue
             if p.get("type") in ("text", "reasoning") and p.get("text"):
-                parts.append({"type": "text" if p["type"] == "text" else "thinking", "text": plain(p["text"])})
+                parts.append({"type": "text" if p["type"] == "text" else "thinking", "text": plain(p["text"]), **_said_at(p, m)})
             elif p.get("type") == "tool":
                 s = p.get("state") if isinstance(p.get("state"), dict) else {}
                 given = s.get("input") if isinstance(s.get("input"), dict) else {}
@@ -2829,11 +2942,11 @@ def conversation(run_id, step=None):
                 meta = s.get("metadata") if isinstance(s.get("metadata"), dict) else {}
                 changed = [f.get("patch") for f in meta.get("files") or [] if isinstance(f, dict) and f.get("patch")]
                 back = plain("\n".join(changed) or "".join(c.get("text", "") for c in s.get("content") or [] if isinstance(c, dict)) or (s.get("error") if isinstance(s.get("error"), str) else ""))
-                parts.append({"type": "tool", "id": p.get("id") or "", "name": p.get("name") or "tool", "status": s.get("status") or "", "what": what[:300],
+                parts.append({**_said_at(p, m), "type": "tool", "id": p.get("id") or "", "name": p.get("name") or "tool", "status": s.get("status") or "", "what": what[:300],
                               "output": back[:4000] + ("\n…" if len(back) > 4000 else "")})
         if not parts:
             text = (content if isinstance(content, str) else "") or (m.get("text") if isinstance(m.get("text"), str) else "")
-            if text: parts.append({"type": "text", "text": plain(text)})
+            if text: parts.append({"type": "text", "text": plain(text), **_said_at({}, m)})
         # `opencode run` wraps a prompt of several words in quotes; they are not what was sent
         if m["type"] == "user" and parts:
             t = parts[0]["text"]
@@ -3456,6 +3569,12 @@ if __name__ == "__main__":
         for t in list_triggers(): print(f"{'on ' if t['on'] else 'off'}  {t['workflow']}  {t['text']}")
     elif cmd == "fire":
         for r in fire_due(): print(f"{r['workflow']}#{r['index']} {r['reason']}: " + (f"started {r['run_id']}" if r["started"] else "refused: " + "; ".join(r["errors"])))
+    elif cmd == "watch":          # one line for every run that ends, waits for a person or tries something again; until stopped
+        import stats
+        seen = {}
+        while True:
+            for line in stats.changes(seen): print(line, flush=True)
+            time.sleep(10)
     elif cmd == "wave":           # the `work` step of the wave workflow: reads VAR_wave, RUN_ID, RUN_ORIGIN and the cwd
         import wave; sys.exit(wave.main())
     else:

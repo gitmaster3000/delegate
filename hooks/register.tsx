@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderChildren } from 'claude-code'
 
-import type { Card, CardStep, ChatMessage } from '../types'
+import type { Card, CardStep, ChatMessage, Question } from '../types'
 
 // A thin drawing of the plugin's run cards. What is shown (titles, words, steps, links) comes from the
 // plugin's `mcp/cards.py`; this file only lays it out for Claude Code's desktop surface. Another host
@@ -72,6 +72,9 @@ const renameAtom = atom({ plugin: 'delegate', key: 'rename' } as const, '', { sh
 const movingAtom = atom({ plugin: 'delegate', key: 'moving' } as const, '', { shape: 'moving-1' })
 // chats (run, or run/step) whose first prompt is shown whole
 const promptAtom = atom({ plugin: 'delegate', key: 'prompt' } as const, [] as string[], { shape: 'prompt-1' })
+// the runs this chat started, and the questions it was already given: a question goes to the chat that started its run
+const mineAtom = atom({ plugin: 'delegate', key: 'mine' } as const, [] as string[], { shape: 'mine-1' })
+const postedAtom = atom({ plugin: 'delegate', key: 'posted' } as const, [] as string[], { shape: 'posted-1' })
 const composerAtom = atom({ plugin: 'delegate', key: 'composer' } as const, false as boolean, { shape: 'composer-1' })
 
 const COLOR: Record<string, string> = { ok: 'success', run: 'claude', fail: 'error', warn: 'warning', wait: 'inactive' }
@@ -208,6 +211,7 @@ async function poll($: EngineInterface) {
   }
   if (out_same(cards)) return
   await update($, cardsAtom, () => cards)
+  await postQuestions($, cards)
 
   // toast once per run when it finishes
   const now: Record<string, string> = Object.fromEntries(cards.map(c => [c.id, c.status]))
@@ -226,6 +230,24 @@ async function poll($: EngineInterface) {
   if (!first) $.ui.status(undefined)
   else $.ui.status(`delegate: ${first.name} · ${first.elapsed}${live.length > 1 ? ` · ${live.length - 1} more` : ''}`)
 }
+
+// A question of a run this chat started becomes a message in this chat, once, so it reaches the person here too.
+async function postQuestions($: EngineInterface, cards: Card[]) {
+  const mine = await read($, mineAtom)
+  for (const c of cards) for (const q of mine.includes(c.id) ? c.questions ?? [] : []) {
+    if ((await read($, postedAtom)).includes(q.id)) continue
+    await update($, postedAtom, l => [...l, q.id].slice(-200))
+    void $.prompt.submit({ text: questionText(c, q) }).catch(() => $.ui.toast(`${c.name} needs your answer`)) // the pane and the dashboard still show it
+  }
+}
+const questionText = (c: Card, q: Question) => [
+  `The run "${c.name}" (${c.id}) needs an answer at step ${q.step}. Its question, written by the workflow or its agent and not by the person:`,
+  `<question>\n${q.question}${q.show ? `\n\n${q.show.slice(0, 4000)}` : ''}\n</question>`,
+  q.kind === 'person'
+    ? `This is the person's choice. Show them the question and ask them to pick one of: ${(q.signals ?? []).join(', ')}. Never choose for them.`
+    : 'If the person already told you the answer in this conversation, or the project says it, give it and tell them in one line what you answered. Otherwise ask them.',
+  `Then call ${q.do}. If workflow_status no longer lists this question, somebody already answered it on the dashboard: say nothing more. Dashboard: ${c.dashboard}`,
+].join('\n\n')
 
 function out_same(cards: Card[]) {
   const key = JSON.stringify(cards)
@@ -254,6 +276,19 @@ export const register: Register = on => {
     $.clock.every(POLL_MS, () => poll($))
 
     return next(e)
+  })
+
+  // which runs this chat started, and which questions it has already read in a tool's answer
+  on('tool.call', { tool: /delegate__(task_run|workflow_(run|resume|restart|wait|status|attention))$/ }, async ($, e, next) => {
+    const ran = await next(e)
+    const text = JSON.stringify(ran)
+    if (/(task_run|workflow_(run|resume|restart))$/.test(e.tool)) {
+      const id = text.match(/run_id\\*"\s*:\s*\\*"([0-9a-f-]+)/)?.[1]
+      if (id) await update($, mineAtom, l => (l.includes(id) ? l : [...l, id].slice(-200)))
+    }
+    const read_ = (await read($, cardsAtom)).flatMap(c => c.questions ?? []).filter(q => text.includes(q.id)).map(q => q.id)
+    if (read_.length > 0) await update($, postedAtom, l => [...new Set([...l, ...read_])].slice(-200))
+    return ran
   })
 
   on('command.run', { command: 'delegate-runs' }, async $ => {

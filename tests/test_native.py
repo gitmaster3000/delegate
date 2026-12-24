@@ -227,6 +227,7 @@ class StopAndMessages(Fixture):
         self.run_turn("list files", env={"FAKE_TOOLS": "1", "FAKE_TEXT": "done"})
         data = json.loads(self.native("messages", "ses_a").stdout)["data"]
         self.assertEqual([m["type"] for m in data], ["assistant", "user"])
+        self.assertTrue(all(abs(p.pop("time")["created"] / 1000 - time.time()) < 60 for m in data for p in m["content"]))   # each part says when, as opencode does
         self.assertEqual(data[1]["content"], [{"type": "text", "text": "list files"}])
         tool, text = data[0]["content"]
         self.assertEqual(text, {"type": "text", "text": "done"})

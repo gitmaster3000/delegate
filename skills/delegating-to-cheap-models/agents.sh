@@ -79,7 +79,8 @@ model_of() {
     claude-*haiku*) echo "claude-code/haiku";;
     claude-*opus*) echo "claude-code/opus";;
     claude-*) echo "claude-code/sonnet";;
-    haiku-api|sonnet-api|opus-api) echo "openrouter/anthropic/claude-${m%-api}-5.5";;
+    haiku-api) echo "openrouter/anthropic/claude-haiku-5.5";;
+    sonnet-api|opus-api) echo "openrouter/anthropic/claude-${m%-api}-5.6";;
     flash) echo openrouter/deepseek/deepseek-v4.1-flash;;
     pro) echo openrouter/deepseek/deepseek-v4-pro;;
     gemini) echo openrouter/google/gemini-4-argon;;

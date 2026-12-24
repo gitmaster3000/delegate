@@ -49,7 +49,7 @@ class ClaudeStartsInTheSessionFolder(unittest.TestCase):
 
     def test_the_provider_keeps_its_shape(self):
         got = self.ask([])
-        self.assertEqual((got["marker"], got["id"], got["chat"]), ("kept", "opus", "function"))
+        self.assertEqual((got["marker"], got["id"], got["chat"]), ("kept", "claude-opus-5-6", "function"))
 
 
 @unittest.skipUnless(shutil.which("node"), "node is not installed")

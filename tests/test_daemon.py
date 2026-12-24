@@ -100,6 +100,10 @@ class ClaudeTurn(Case):
                              "cache_read_tokens": 300, "cache_write_tokens": 40, "cost_usd": 0.25, "session_lost": False, "access": "rw"})
         self.assertEqual(self.calls()[0]["prompt"], "say hi")
 
+    def test_the_short_name_opus_is_the_newest_opus_and_a_full_name_stays(self):
+        for m in ("opus", "claude-opus-5-5", "sonnet"): self.answer("run", "claude", "--model", m, self.write("p.md", "hi"))
+        self.assertEqual([self.value(c["args"], "--model") for c in self.calls()], ["claude-opus-5-6", "claude-opus-5-5", "sonnet"])
+
     def test_the_prompt_is_not_on_the_command_line_and_may_be_long(self):
         long = "secret words " * 200_000
         self.answer("run", "claude", "-", stdin=long)

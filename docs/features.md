@@ -17,6 +17,9 @@
   - **Person:** the run waits for you to approve, choose or comment
   - **Repeat:** steps run again until a check passes, up to 3 rounds
   - **Changes:** collects what changed, for a reviewer to read
+- Let an agent ask you when it is missing something, and go on with your answer
+- Answer questions in the dashboard or in the Claude Code chat that started the run
+- Send questions to your own program, when that is what started the run
 - Run any script: Python, Node, Bash, tests or builds
 - Take different paths depending on a result
 - Start on a schedule, or when a file appears in a folder
@@ -73,7 +76,7 @@
 - Run a schedule while the dashboard is closed
 - Run code steps side by side; only agents can
 - Repeat more than 3 rounds, or put a repeat or side by side agents inside a repeat
-- Ask you a question inside a repeat
+- Put a person step inside a repeat (an agent there can still ask you)
 - Hear sound or judge the look of a website in a swarm test
 - Use a Claude or ChatGPT plan unless Claude Code or Codex is installed and signed in
 - Merge finished work into your main branch for you

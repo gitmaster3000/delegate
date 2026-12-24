@@ -413,15 +413,16 @@ def messages(session):
         try: e = json.loads(line)
         except ValueError: continue
         kind = e.get("type")
-        if kind == "user": out.append({"type": "user", "content": [{"type": "text", "text": e.get("text", "")}]}); last = None
+        at = {"time": {"created": e["ts"] * 1000}} if isinstance(e.get("ts"), (int, float)) else {}   # as opencode: milliseconds
+        if kind == "user": out.append({"type": "user", "content": [{"type": "text", "text": e.get("text", ""), **at}]}); last = None
         elif kind in ("error", "note"):
             out.append({"type": "assistant", "content": [{"type": "text", "text": ("Could not start: " + str(e.get("message") or e.get("error") or e.get("text") or "")) if kind == "error" else e.get("text", "")}]}); last = None
         elif kind in ("text", "tool_use", "tool_result", "result"):
             if last is None or (kind != "result" and out[-1]["type"] != "assistant"):
                 last = {"type": "assistant", "content": []}; out.append(last)
             parts = last["content"]
-            if kind == "text": parts.append({"type": "text", "text": e.get("text", "")})
-            elif kind == "tool_use": parts.append({"type": "tool", "id": e.get("id", ""), "name": e.get("tool", ""), "state": {"status": "running", "input": e.get("input") or {}, "content": []}})
+            if kind == "text": parts.append({"type": "text", "text": e.get("text", ""), **at})
+            elif kind == "tool_use": parts.append({"type": "tool", "id": e.get("id", ""), "name": e.get("tool", ""), "state": {"status": "running", "input": e.get("input") or {}, "content": []}, **at})
             elif kind == "tool_result":
                 for p in parts:
                     if p.get("id") == e.get("id"): p["state"].update(status="completed", content=[{"type": "text", "text": e.get("output", "")}])

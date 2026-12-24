@@ -8,14 +8,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 HERE = os.path.dirname(os.path.abspath(__file__))
 import sys; sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), "mcp"))
-import accounts, browser, budget, capabilities, cards, chats, engine, engines, native, recommend, vault
+import accounts, browser, budget, capabilities, cards, chats, engine, engines, native, questions, recommend, vault
 from bridge_install import EXTENSION_ID
 DB = os.path.expanduser("~/.local/share/opencode/opencode.db")
 # Sessions made by opencode's own test harness, not delegated agents.
 SKIP_PROVIDERS = {"rec"}
 # JSON routes answered by api() below, so a test can call them without a server.
 API_GET = ("/accounts", "/wf/caps", "/wf/secrets", "/wf/health", "/wf/proposals", "/wf/recommend", "/bridge/session", "/bridge/bar",
-           "/wf/cards", "/wf/chat", "/wf/agents", "/wf/agent", "/wf/def", "/wf/triggers")
+           "/wf/cards", "/wf/chat", "/wf/agents", "/wf/agent", "/wf/def", "/wf/triggers", "/wf/questions")
 API_POST = ("/wf/caps", "/wf/prefs", "/wf/stepmodel", "/wf/logins/clear", "/wf/selftest", "/wf/key", "/wf/task", "/wf/task/continue", "/wf/title", "/wf/task/save-as-workflow",
             "/wf/proposal/save", "/wf/proposal/reject", "/wf/recommend", "/accounts/rename", "/accounts/add", "/bridge/open",
             "/wf/secrets/set", "/wf/secrets/delete", "/wf/connectors/save", "/wf/connectors/delete",
@@ -76,13 +76,15 @@ def watch():
 
 
 def tick_triggers(stop=None, every=30):
-    """Start the runs the triggers have due: `engine.fire_due()` every `every` seconds until `stop` (a threading.Event) is set."""
+    """Start the runs the triggers have due and the ones whose process died, every `every` seconds until `stop` (a threading.Event) is set."""
     stop = stop or threading.Event()
     while not stop.is_set():
         try:
             engine.fire_due()
         except Exception as e:
             engine.app_log().error(f"trigger tick failed: {e}")
+        try: engine.recover_crashed()
+        except Exception as e: engine.app_log().error(f"restarting crashed runs failed: {e}")
         stop.wait(every)
 
 
@@ -184,7 +186,7 @@ def _agent(name):
 
 def _start(b):
     """Start a workflow from the Runs page; the engine and model picked there are this run's default for its agent steps."""
-    return engine.start_run(b.get("workflow"), b.get("vars"), b.get("dir"), b.get("capabilities"), engine=b.get("engine") or None, model=b.get("model") or None, group=b.get("group") or None)
+    return engine.start_run(b.get("workflow"), b.get("vars"), b.get("dir"), b.get("capabilities"), engine=b.get("engine") or None, model=b.get("model") or None, group=b.get("group") or None, callback=b.get("callback") or None)
 
 
 def _models():
@@ -271,6 +273,7 @@ def api(method, path, query, body):
             if path == "/wf/recommend":
                 prefs, overrides = _prefs()
                 return 200, recommend.recommend(prefs, overrides)
+            if path == "/wf/questions": return 200, _cached(path, query, lambda: {"questions": questions.everywhere()})
             if path == "/wf/triggers": return 200, {"triggers": engine.list_triggers()}
             if path == "/wf/def":
                 name = (query or {}).get("name") or ""
@@ -532,6 +535,7 @@ class Handler(BaseHTTPRequestHandler):
                     except Exception: doc = {}
                     if not isinstance(doc, dict): doc = {}
                     r = {"state": engine.run_state(q["id"]), "workflow": {"file": req.get("file"), "yaml": req.get("yaml", ""), "vars": req.get("vars") or {}, "title": req.get("title") or "", "doc": doc},
+                         "prompts": engine.step_prompts(q["id"]), "questions": questions.open_questions(q["id"]),
                          **engine.read_events(q["id"], int(q.get("since", 0)), q.get("level", "info"), 200)}
                 else: return self.send(404, "text/plain", b"not found")
                 self.send(200, "application/json", json.dumps(r).encode())

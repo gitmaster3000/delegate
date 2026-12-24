@@ -84,23 +84,35 @@ class AgentStep:
         cmd.append(pf)
         run.event("debug", "agent.cmd", " ".join(cmd), sid)
 
-        def report(err, code): return count_turn(run, e, sid, session, err, code)
+        import questions
+        title, cost = cmd[cmd.index("-T") + 1], 0.0
 
-        code, out, err = run.sh(cmd, cwd, timeout)
-        cost = report(err, code)
+        def turn(path, mark=""):
+            """One more turn in this step's session. A question it ends with goes to the caller, and the answer is the next turn."""
+            nonlocal cost
+            asked = 0
+            while True:
+                c = [*cmd[:-1], path]
+                c[c.index("-T") + 1] = title.replace(f"/{run.id}", f"{mark}/{run.id}")
+                if mark: run.event("debug", "agent.cmd", " ".join(c), sid)
+                code, out, err = run.turn(c, cwd, timeout, sid)
+                cost += count_turn(run, e, sid, session, err, code)
+                question = questions.in_reply(out) if code == 0 and run.state.get("kind") == "workflow" else ""
+                if not question or asked > questions.MAX_PER_TURN or run.stopping or run.skipping: return code, out, err
+                asked += 1
+                reply = questions.ENOUGH if asked > questions.MAX_PER_TURN else questions.ask(run, sid, question)
+                if reply is None: return code, out, err   # stopped while it waited
+                path, mark = os.path.join(run.dir, "steps", f"{run.seq:03d}-{sid}.answer.md"), "#answer"
+                with open(path, "w") as f: f.write(reply)
+
+        code, out, err = turn(pf)
         after = run.snapshot() if before is not None else None
         if before is not None and code == 0 and after == before and not run.stopping and not run.skipping:
             e["nudged"] = True
             run.event("warn", "step.nudge", "the step ended without changing any file; asking once more in the same session", sid)
             npf = os.path.join(run.dir, "steps", f"{run.seq:03d}-{sid}.nudge.md")
             open(npf, "w").write(_engine.NUDGE_NO_CHANGES)
-            ncmd = [_engine.AGENTS_SH, "run", "-m", model, "-t", tier, "-d", cwd, "-s", session, "-T", f"{run.doc.get('name','wf')}/{sid}#nudge/{run.id}"]
-            if agent: ncmd += ["-a", agent]
-            if eng: ncmd += ["-E", eng]
-            ncmd.append(npf)
-            run.event("debug", "agent.cmd", " ".join(ncmd), sid)
-            code, out, err = run.sh(ncmd, cwd, timeout)          # one more turn, same session, model, tier and timeout
-            cost += report(err, code)
+            code, out, err = turn(npf, "#nudge")          # one more turn, same session, model, tier and timeout
             after = run.snapshot()
         if before is not None: e["changed"] = after is not None and after != before
 

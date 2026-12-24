@@ -391,6 +391,18 @@ body.wf-wide .wfm-panel { position: static; max-height: none; overflow-y: visibl
 .ask-q { margin: 0 0 var(--spacing-2); font-size: var(--text-lg); line-height: 1.3; font-weight: 600; overflow-wrap: anywhere; white-space: pre-wrap; max-width: 70ch; }
 .ask-sec > label { font-size: var(--text-sm); color: var(--color-text); margin-top: var(--spacing-2); }
 .ask-acts { margin-top: var(--spacing-2); }
+#needs { position: relative; margin-left: auto; }
+@media (max-width: 900px) { header.top #nav { order: 1; } }   /* on a phone "Needs you" sits beside the name, the sections below */
+#needs-btn { border-color: var(--color-accent); color: var(--color-accent); }
+#needs-list { position: absolute; right: 0; top: calc(100% + var(--spacing-2)); z-index: 30; width: min(420px, calc(100vw - 2 * var(--spacing-4))); max-height: 70vh; overflow-y: auto; box-sizing: border-box; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-md); box-shadow: 0 8px 24px rgb(0 0 0 / .25); }
+.need { padding: var(--spacing-4); display: grid; gap: var(--spacing-2); }
+.need + .need { border-top: 1px solid var(--color-border); }
+.need > * { min-width: 0; margin: 0; }
+.need-top { display: flex; justify-content: space-between; gap: var(--spacing-3); font-size: var(--text-sm); color: var(--color-text-muted); }
+.need-q { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 12em; overflow-y: auto; }
+.need textarea { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; color: var(--color-text); background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: var(--spacing-2) var(--spacing-3); }
+.need textarea:focus-visible { border-color: var(--color-accent); }
+.wf-now .need { flex: 1 1 100%; max-width: 830px; border: 1px solid var(--color-accent); border-radius: var(--radius-md); background: var(--color-surface); }
 .btn.answer { min-height: 40px; padding: var(--spacing-2) var(--spacing-6); font-weight: 600; min-width: 96px; }
 .ask-show.md { white-space: normal; max-width: none; }
 .ask-show { margin: 0 0 var(--spacing-2); white-space: pre-wrap; overflow-wrap: anywhere; max-height: calc(12 * 1.5em + 2 * var(--spacing-3)); overflow-y: auto; background: var(--color-bg); border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: var(--spacing-3); font-size: var(--text-sm); line-height: 1.5; }
@@ -711,6 +723,11 @@ main:has(#view-workflows:not([hidden]) #w-detail:not([hidden])) { width: 100%; m
     <button data-view="usage">Usage</button>
     <button data-view="config">Settings</button>
   </nav>
+  <div id="needs" hidden>
+    <button class="btn" id="needs-btn" aria-expanded="false" aria-controls="needs-list"></button>
+    <section id="needs-list" aria-label="Needs you" hidden></section>
+  </div>
+  <p class="sr" id="needs-live" role="status"></p>
 </header>
 <main>
   <nav class="sub-nav" id="sub-library" aria-label="Library" hidden>
@@ -2527,6 +2544,58 @@ function waitsHtml(s) {
     `<div class="actions ask-acts">${signals.map(g => `<button type="button" class="btn answer${signals.length === 1 ? " primary" : ""}" data-answer="${esc(g)}"${mine.busy ? " disabled" : ""}>${esc(g === "done" ? "Continue" : humanVar(g))}</button>`).join("")}<span class="sub">Your answer continues the run.</span></div>` +
     `<p class="ask-err" role="alert">${mine.err ? "Could not send your answer. Try again." : ""}</p></section>`;
 }
+/* ---- Needs you: what runs ask, answered here, on the run's page or in the chat that started the run; the first answer counts ---- */
+const Q = {list: [], sig: null, seen: null, draft: {}, busy: {}, err: {}};
+function needHtml(q, onRun) {
+  const busy = Q.busy[q.id] ? " disabled" : "", href = `#workflows/${encodeURIComponent(q.run_id)}/${encodeURIComponent(q.step || "")}/${q.kind === "agent" ? "chat" : "details"}`;
+  const body = q.kind === "agent"
+    ? `<textarea rows="2"${onRun ? ' id="w-answer"' : ""} data-need-text="${esc(q.id)}" aria-label="Your answer" placeholder="Your answer…">${esc(Q.draft[q.id] || "")}</textarea><div class="actions"><button class="btn primary" data-need="${esc(q.id)}"${busy}>Send answer</button>`
+    : `<div class="actions">${(q.signals || []).map(g => `<button class="btn" data-need="${esc(q.id)}" data-signal="${esc(g)}"${busy}>${esc(g === "done" ? "Continue" : humanVar(g))}</button>`).join("")}`;
+  return `<article class="need"><div class="need-top"><span>${onRun ? "" : `<b>${esc(q.title)}</b> · `}${esc(humanVar(q.step || ""))} asks</span><span>${esc(sinceWhen(q.since))}</span></div>
+    <p class="need-q">${esc(q.question || "Choose how to continue.")}</p>${body}<a class="btn" href="${href}">${q.kind === "agent" ? "Open chat" : q.show ? "See details" : "Open run"}</a></div>
+    ${Q.err[q.id] ? `<p class="ask-err" role="alert">${esc(Q.err[q.id])}</p>` : ""}</article>`;
+}
+const sinceWhen = t => { const m = Math.floor((Date.now() / 1000 - (t || 0)) / 60); return m < 1 ? "now" : m < 60 ? `${m} min` : m < 1440 ? `${Math.floor(m / 60)} h` : `${Math.floor(m / 1440)} d`; };
+function openNeeds(open) { $("#needs-list").hidden = !open; $("#needs-btn").setAttribute("aria-expanded", open); }
+function drawNeeds() {
+  const n = Q.list.length, sig = JSON.stringify([Q.list.map(q => [q.id, sinceWhen(q.since)]), Q.busy, Q.err]);
+  if (sig === Q.sig) return;
+  Q.sig = sig;
+  const at = document.activeElement, typing = at?.closest?.("#needs-list") && at.dataset.needText ? [at.dataset.needText, at.selectionStart, at.selectionEnd] : null;
+  $("#needs").hidden = !n; if (!n) openNeeds(false);
+  $("#needs-btn").textContent = `◐ Needs you ${n}`;
+  $("#needs-list").innerHTML = Q.list.map(q => needHtml(q)).join("");
+  document.title = (n ? `(${n}) ` : "") + "Delegate";
+  if (typing) { const f = [...document.querySelectorAll("#needs-list [data-need-text]")].find(x => x.dataset.needText === typing[0]); if (f) { f.focus({preventScroll: true}); f.setSelectionRange(typing[1], typing[2]); } }
+}
+async function loadNeeds() {
+  try { Q.list = (await getJSON("/wf/questions")).questions || []; } catch { return; }
+  const fresh = Q.seen && Q.list.filter(q => !Q.seen.has(q.id));
+  Q.seen = new Set([...(Q.seen || []), ...Q.list.map(q => q.id)]);
+  drawNeeds();
+  if (fresh?.length) {
+    $("#needs-live").textContent = `${fresh[0].title} needs your answer.`;
+    if (!fresh.every(q => VIEW === "workflows" && [q.run_id, q.top].includes(W.sel))) openNeeds(true);   // the open run's page already shows its own question
+  }
+}
+document.addEventListener("input", e => { if (e.target.dataset?.needText) Q.draft[e.target.dataset.needText] = e.target.value; });
+document.addEventListener("click", async e => {
+  if (e.target.closest("#needs-btn")) return openNeeds($("#needs-list").hidden);
+  const b = e.target.closest("[data-need]");
+  if (!b) { if (e.target.closest("#needs-list a") || !e.target.closest("#needs")) openNeeds(false); return; }
+  const id = b.dataset.need, q = [...Q.list, ...(W.questions || [])].find(x => x.id === id), text = (Q.draft[id] || "").trim();
+  if (!q || Q.busy[id]) return;
+  if (q.kind === "agent" && !text) { b.closest(".need").querySelector("textarea").focus(); return; }
+  Q.busy[id] = true; delete Q.err[id]; drawNeeds();
+  try {
+    const r = q.kind === "agent" ? await postJSON("/wf/msg", {id: q.run_id, step: q.step, text}) : await postJSON("/wf/answer", {id: q.run_id, signal: b.dataset.signal, by: "dashboard"});
+    if (r.sent === false || r.answered === false) throw new Error((r.errors || [])[0]);
+    delete Q.draft[id]; Q.list = Q.list.filter(x => x.id !== id);
+  } catch (err) { Q.err[id] = "Not sent: " + (err.message || "try again."); }
+  delete Q.busy[id]; drawNeeds();
+  if (VIEW === "workflows") loadWorkflows();
+});
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("#needs-list").hidden) { openNeeds(false); $("#needs-btn").focus(); } });
 async function answerRun(b) {
   const id = W.sel, A = (W.ask = W.ask || {}), mine = A[id] = A[id] || {}, note = $("#w-note");
   mine.note = note ? note.value.trim() : ""; mine.err = ""; mine.busy = true;
@@ -2555,7 +2624,8 @@ async function drawDetail() {
   const d = await getJSON(`/wf/run?id=${encodeURIComponent(id)}&level=${W.level}`);
   if (request !== W.request || W.sel !== id || VIEW !== "workflows") return;
   if (!d.state) throw new Error();
-  const s = d.state, vars = d.workflow?.vars || {};
+  const s = d.state, vars = d.workflow?.vars || {}, asked = W.questions = (d.questions || []).filter(q => q.kind === "agent");
+  for (const x of allLeaves(s.steps)) if (x.asking && s.status === "running") x.status = "waiting";
   const scrolls = [".wf-track-steps", ".wf-side", "#w-log", "#w-steplog", "#w-more > div"].map(k => [k, $(k)?.scrollTop || 0]);
   const nt = $("#w-note"), A0 = (W.ask = W.ask || {});
   if (nt && nt.dataset.run) (A0[nt.dataset.run] = A0[nt.dataset.run] || {}).note = nt.value;
@@ -2604,6 +2674,7 @@ async function drawDetail() {
     const why = plainError(blamed?.error) || plainError(s.error) || (blamed?.status === "exhausted" ? "The review ended without approval." : "The step could not finish. Check the activity log.");
     now = `<p>${blamed ? `<b>${esc(stepName(blamed))}</b> · ` : ""}${esc(why)}</p><button class="btn primary" data-wf="resume">Retry run</button>`;
   } else if (waiting) now = waitsHtml(s);
+  else if (asked.length && s.status === "running") now = asked.map((q, i) => needHtml(q, i === 0)).join("") + '<button class="btn danger wf-stop" data-act="ask-stop">Stop run</button>';
   else if (s.status === "running") {
     now = `<p>${current ? `Running <b>${esc(stepName(current))}</b>` : "Preparing the next step…"}</p><button class="btn primary" data-wf="pause">Pause</button><button class="btn danger wf-stop" data-act="ask-stop">Stop run</button>`;
   } else if (s.status === "stopped") now = '<button class="btn primary" data-wf="resume">Resume run</button>';
@@ -2613,7 +2684,7 @@ async function drawDetail() {
     : `<button class="btn" data-act="rename">Rename</button>${groupMover(W.moving === id, W.runs.find(r => r.run_id === id)?.group || "", W.runs)}`;
   const time = s.ended || LIVE.includes(s.status) || waiting ? dur(s.started, s.ended) : "";
   const topHtml = `<div class="wf-line"><a class="back" id="wd-back" href="#workflows">← All runs</a>
-    <h2 class="page-h">${esc(title)}</h2>${runStatus(s.paused && s.status === "stopped" ? "paused" : s.status)}<span id="w-time" class="wf-metrics"></span>
+    <h2 class="page-h">${esc(title)}</h2>${runStatus(s.paused && s.status === "stopped" ? "paused" : asked.length && s.status === "running" ? "waiting" : s.status)}<span id="w-time" class="wf-metrics"></span>
     <details id="w-more"><summary id="w-more-toggle" class="btn">More <span aria-hidden="true">▾</span></summary><div>
       <button class="btn" data-nav="activity">Open activity log</button><button class="btn" data-nav="request">Show run request</button>
       ${s.output ? '<button class="btn" data-nav="result">Show result</button>' : ""}
@@ -2638,6 +2709,11 @@ async function drawDetail() {
   const tools = `<div class="wf-tools">${sw}${asMap ? mapZoom("w") : ""}</div>`;
   const track = asMap ? `${tools}<div id="w-map-slot"></div>` : `${mapOk ? tools : ""}${stepList(steps, isTask, LIVE.includes(s.status))}`;
   const st = runStep(steps, W.node), hasChat = !!st?.session;
+  let stepChat = null;   // the Log of an agent step also lists what the agent did
+  if (hasChat && W.tab === "log" && !W.info) {
+    try { stepChat = await getJSON(`/wf/chat?id=${encodeURIComponent(id)}&step=${encodeURIComponent(st.id)}&full=1`); } catch {}
+    if (request !== W.request || W.sel !== id || VIEW !== "workflows") return;
+  }
   const tab = W.tab === "chat" && hasChat ? "chat" : W.tab === "log" ? "log" : "details";
   const close = `<button class="btn" data-act="close" aria-label="Close panel">✕</button>`;
   let side = "";
@@ -2658,7 +2734,7 @@ async function drawDetail() {
     side = `<div class="wf-panel-head"><h3>${esc(stepName(st))}</h3>${close}</div>
       <div class="wf-line">${runStatus(st.status || "pending")}${metrics(runSecs(st.duration_s), st.runs === 0 ? null : st.cost_usd)}</div>
       <div class="seg wf-step-tabs" role="group" aria-label="Step view">${tabs.map(([k,v]) => `<button data-tab="${k}" aria-pressed="${tab === k}">${v}</button>`).join("")}</div>
-      ${tab === "chat" ? '<div id="wd-chat-pane"></div>' : tab === "log" ? stepLogPaneHtml(d.events, isTask) : selectedStepHtml(st, failure ? blamed : null, d)}`;
+      ${tab === "chat" ? '<div id="wd-chat-pane"></div>' : tab === "log" ? stepLogPaneHtml(d.events, isTask, stepChat) : selectedStepHtml(st, failure ? blamed : null, d)}`;
   }
   const restHtml = `<div class="wf-work${isTask && steps.length === 1 && side ? " wf-single" : ""}"><div class="wf-track-steps">${track}</div>${side ? `<aside class="wf-side" aria-label="${W.info ? "Run details" : "Step details"}">${side}</aside>` : ""}</div>`;
   // The chat (its box, what is typed, where it is scrolled) is built once: park it outside the part that is
@@ -2715,6 +2791,7 @@ async function drawDetail() {
 
   if (focus && document.activeElement === document.body) $("#w-detail").querySelector(focus)?.focus({preventScroll:true});
   for (const [key, top] of scrolls) if ((key === ".wf-track-steps" || key === "#w-more > div" || W.pane === pane) && $(key)) $(key).scrollTop = top;
+  if (W.pane !== pane && $("#w-steplog")) $("#w-steplog").scrollTop = $("#w-steplog").scrollHeight;   // a log opens at its newest line
   W.pane = pane;
 }
 
@@ -2770,11 +2847,24 @@ $("#w-detail").addEventListener("change", e => {
   if (e.target.id === "w-filter-state") { W.stepFilter = e.target.value; loadWorkflows(); }
 });
 
+/* ---- A step that has not started: its template with what this run already knows ---- */
+function filledIn(text, d) {
+  if (!text) return text;
+  const s = d.state, doc = runDocOf(d), vars = {...(doc.vars || {}), ...(d.workflow?.vars || {})};
+  return String(text).replace(/\{\{\s*([\w.-]+)\s*\}\}/g, (whole, path) => {
+    const [a, ...rest] = path.split("."), key = rest.join(".");
+    if (a === "vars" && key in vars) return vars[key] == null ? "" : typeof vars[key] === "object" ? JSON.stringify(vars[key]) : String(vars[key]);
+    if (a === "run") return {id: s.run_id, origin: s.dir}[key] || whole;
+    const m = a === "steps" && key.match(/^(.+)\.(output|status|signal)$/), st = m && runStep(s.steps, m[1]);
+    if (!st || !["passed", "failed"].includes(st.status)) return whole;
+    return m[2] !== "output" ? st[m[2]] || whole : (st.output_preview || "").length < 300 ? st.output_preview || "" : whole;   // a long answer is only kept as a preview
+  });
+}
 /* ---- Selected step HTML ---- */
 function selectedStepHtml(st, blamed, d) {
   const definition = findStep(runDocOf(d).steps, st.id);
-  const saved = st.prompt || st.person || st.request_text;
-  const prompt = saved || (d.state.kind === "task" ? (st === d.state.steps[0] && d.state.task) : definition?.prompt || definition?.person);
+  const saved = d.prompts?.[st.id]?.text || st.prompt || st.person || st.request_text;   // what the agent was really told, once the step has started
+  const prompt = saved || (d.state.kind === "task" ? (st === d.state.steps[0] && d.state.task) : filledIn(definition?.prompt || definition?.person, d));
   const template = !saved && prompt && /{{/.test(prompt);
   const result = d.state.status === "passed" && st === allLeaves(d.state.steps).findLast(x => x.status === "passed") ? d.state.output : "";
   const answer = st.answer || (!st.error && st.type !== "shell" && (st.output || (d.state.kind === "task" && result) || st.output_preview));
@@ -2791,7 +2881,8 @@ function selectedStepHtml(st, blamed, d) {
     ${result && !answer ? `<section><h4>Run result</h4><div class="md">${md(String(result).trim())}</div></section>` : ""}
     ${answer ? `<section><h4>${st.type === "parallel" ? "Answers" : "Answer"}</h4><div class="md">${md(said)}</div></section>` : ""}
     ${files.length ? `<section><h4>Files changed</h4><ul>${files.map(f => `<li>${esc(f.change || "Changed")} ${esc(f.path || f)}</li>`).join("")}</ul></section>` : ""}
-    ${prompt ? `<details data-o="prompt"><summary>Show prompt</summary>${template ? '<p class="wf-metrics">Workflow template</p>' : ""}<p class="wf-detail-text">${esc(prompt)}</p></details>` : ""}
+    ${prompt ? `<details data-o="prompt"><summary>Show prompt</summary>${template ? '<p class="wf-metrics">Not started yet. What is still in {{ }} is filled in when the step starts.</p>' : ""}<p class="wf-detail-text">${esc(prompt)}</p></details>` : ""}
+    ${d.prompts?.[st.id]?.added ? `<details data-o="added"><summary>Show what Delegate added</summary><p class="wf-detail-text">${esc(d.prompts[st.id].added)}</p></details>` : ""}
     ${technicalDetails(st.error || (st === blamed && d.state.error) || (st.type === "shell" && st.output_preview))}
   </div>`;
 }
@@ -2800,8 +2891,16 @@ const runCost = n => !n ? "" : n < .01 ? "<$0.01" : "$" + n.toFixed(2);   // not
 const runStatus = st => `<strong class="status ${pillCls(st)}">${mark(st)}${esc(stateWord(st))}</strong>`;
 const metrics = (time, cost) => `<span class="wf-metrics">${[time, runCost(cost)].filter(Boolean).join(" · ")}</span>`;
 
-function stepLogPaneHtml(events, isTask) {   // the run's events of the picked step only (the run-wide log stays under Activity log)
-  const rows = (events || []).filter(ev => ev.step === W.node).map(ev => logRow(ev, false, isTask)).join("");
+function stepLogPaneHtml(events, isTask, chat) {   // the run's events of the picked step only (the run-wide log stays under Activity log), and what its agent did in between
+  const line = (at, kind, text, cls = "") => `<div class="lr ${cls}"><span class="t">${at ? clock(at) : ""}</span><span class="chip">${esc(kind)}</span><span class="m">${esc(String(text).trim().split("\n")[0].slice(0, 200))}</span></div>`;
+  const all = (events || []).filter(ev => ev.step === W.node && !(chat && /^step\.question(\.answered)?$/.test(ev.event))).map(ev => [ev.ts, logRow(ev, false, isTask)]);
+  let last = 0;
+  for (const m of chat?.messages || []) for (const p of m.parts) {
+    last = p.at || last;
+    if (p.type === "thinking") continue;
+    all.push([last, m.role === "user" ? line(p.at, "Told", p.text) : p.type === "tool" ? line(p.at, p.name, p.what + (p.status === "error" ? " (failed)" : ""), p.status === "error" ? "error" : "") : line(p.at, "Said", p.text, "strong")]);
+  }
+  const rows = all.sort((a, b) => a[0] - b[0]).slice(-400).map(x => x[1]).join("");
   return `<div class="logbox" tabindex="0" id="w-steplog" aria-label="Step log">${rows || '<div class="lr"><span></span><span></span><span class="m sub">No recent activity.</span></div>'}</div>`;
 }
 
@@ -3018,18 +3117,19 @@ async function drawChat(s) {
   box.placeholder = task ? "Message the agent…" : `Message the ${stepLabel(at)} step…`;
   box.setAttribute("aria-label", task ? "Message the agent" : `Message the ${stepLabel(at)} step`);
   // a task that ended takes another turn; an ended step of a workflow takes a message on the side
-  const note = CHAT.note || (busy ? "" : task ? "A message starts another turn." : "Replies leave the result unchanged.");
+  const asking = live && !!at.asking;
+  const note = CHAT.note || (asking ? "The agent waits for your answer." : busy ? "" : task ? "A message starts another turn." : "Replies leave the result unchanged.");
   if ($("#c-note").textContent !== note) $("#c-note").textContent = note;
   // which engine and model this chat runs on (the engine that ran the last turn)
   $("#c-head").hidden = !busy;
   const head = `Runs on ${engName(at.engine)}${at.model ? " · " + mname(at.model) : ""}`;
   if ($("#c-head").textContent !== head) $("#c-head").textContent = head;
   // the engine and the model that answer can change once the step is not running (the session, and so its memory, stays); the model list is the engine's own
-  const opts = [at.engine, at.model, busy, (W.models || []).length, (W.engines || []).length].join("|");
+  const opts = [at.engine, at.model, busy, asking, (W.models || []).length, (W.engines || []).length].join("|");
   if (opts !== CHAT.opts) {
     CHAT.opts = opts;
     $("#c-engine").innerHTML = `<option value="">${esc(engName(at.engine))}</option>` + (W.engines || []).filter(e => e.id !== (at.engine || "opencode")).map(e => `<option value="${esc(e.id)}">${esc(e.id === "codex" ? "Codex (full access)" : e.short)}</option>`).join("");
-    $("#c-engine").hidden = $("#c-model").hidden = busy;
+    $("#c-engine").hidden = $("#c-model").hidden = busy || asking;
     $("#c-engine").disabled = busy;
     fillChatModels(at); $("#c-model").disabled = busy;
   }
@@ -3215,6 +3315,7 @@ $("#view-agents").addEventListener("click", async e => {
     if (await agDo("/wf/agents/memory", {agent: name, scope: b.dataset.scope, slug: b.dataset.slug || null, text}, "m-" + b.dataset.id, act === "mem-clear" ? "Cleared." : "Saved.")) loadAgents();
   }
 });
+addEventListener("hashchange", () => openNeeds(false));
 function fromHash() { // #workflows (the Runs tab), #workflows/<run id>, or #workflows/<run id>/<step>[/details|/chat] for that step
   let [v, id, step, sub] = location.hash.slice(1).split("/");
   if (v === "chats") { v = "workflows"; id = ""; }   // a link to the Chats tab there once was: chats are on the runs
@@ -3240,7 +3341,7 @@ function fromHash() { // #workflows (the Runs tab), #workflows/<run id>, or #wor
     if (hasStep) {
       W.node = decodeURIComponent(step);
       if (sub === "chat") W.tab = "chat";
-      else if (sub === "details") W.tab = "details";
+      else if (sub === "details" || sub === "log") W.tab = sub;
       else W.tab = "chat"; // legacy: bare #workflows/R/S goes to chat
     } else if (!W.creating && id) {
       W.node = null;
@@ -3288,6 +3389,7 @@ addEventListener("hashchange", () => {
   target.focus({preventScroll: true});
 });
 setInterval(loadBudget, 10000);
+setInterval(loadNeeds, 3000); loadNeeds();
 if (!fromHash()) setView("workflows");
 loadBudget();
 </script>

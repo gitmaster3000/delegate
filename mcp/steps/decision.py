@@ -39,7 +39,7 @@ class DecisionStep:
         e["session"] = session; run.save()
         cmd = [_engine.AGENTS_SH, "run", "-m", model, *(["-E", eng] if eng else []), "-t", "ro", "-d", run.workdir, "-s", session, "-T", f"{run.doc.get('name','wf')}/{sid}" + (f"#{loop['i']}" if loop else "") + f"/{run.id}", pf]
         run.event("debug", "agent.cmd", " ".join(cmd), sid)
-        code, out, err = run.sh(cmd, run.workdir, st.get("timeout", _engine.DEFAULT_TIMEOUT))
+        code, out, err = run.turn(cmd, run.workdir, st.get("timeout", _engine.DEFAULT_TIMEOUT), sid)
         cost = count_turn(run, e, sid, session, err, code)
         data = {"code": code, "err": err, "cost": cost, "session": session, "model": model}
         if code != 0: return StepResult("failed", text=out, data=data)

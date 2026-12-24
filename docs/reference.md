@@ -80,7 +80,9 @@ output: "{{steps.review.output}}"
 
 Step kinds: `agent` (model flash|pro|gemini|haiku|sonnet|opus|provider/model, tier ro|sh|rw), `shell`, `diff`, `loop`, `parallel`, `workflow` (`workflow:` the name of a saved workflow to run as a child run and wait for, `vars:` that workflow's vars). Options: `dir`, `timeout` (s, default 1800), `on_error: stop|continue`. Top-level `branch:` (vars only): the run works on that branch; an existing branch is continued, and the run fails if it cannot get it. References: `vars.X`, `steps.ID.output|status`, `steps.PARALLEL.CHILD.output|status`, `loop.i`, `loop.max`, `run.id`, `run.diff`, `run.origin` (the folder the top run was started from; `$RUN_ORIGIN` in `shell`). Prefer the `$VAR_x` / `$STEP_id_OUTPUT` environment variables inside `shell`, since model output can hold quotes.
 
-Every agent step of a workflow run starts with a short turn contract (finish in this turn, nothing left running, nobody answers questions). An `rw` step in a loop that ends without changing any file is asked once more in the same chat: the step entry gets `nudged` (a nudge ran) and `changed` (the tree differs after the step and its nudge), and a `step.nudge` (warn) event marks the nudge.
+When a turn fails for a technical reason (the model service is restarting, a dropped connection, an overloaded model, a broken tool call), the step tries it again by itself, in the same chat, after 15, 60 and 180 seconds, all inside the step's own time limit, told to go on where it stopped; the step's entry counts `retries` and each try is a `step.retry` event. A spent budget, a wrong key, a time limit or a failed review is not tried again. A run whose own process died in the last hour is started again by the dashboard, at most twice. `python3 mcp/engine.py watch` prints one line for each run that ends, waits for a person, or was tried or started again, for a person's terminal or for the session that started the runs.
+
+Every agent step of a workflow run starts with a short turn contract (finish in this turn, nothing left running, how to ask a question; see [Questions](#questions)). An `rw` step in a loop that ends without changing any file is asked once more in the same chat: the step entry gets `nudged` (a nudge ran) and `changed` (the tree differs after the step and its nudge), and a `step.nudge` (warn) event marks the nudge.
 
 A `parallel` step runs 2 to 8 agent steps at the same time. Rules, one per line:
 - a child has the fields of an agent step (`id`, `agent`, `prompt`, `dir`, `timeout`) and nothing that routes (`next`, `signals`);
@@ -99,6 +101,22 @@ A `workflow` step starts a child run and waits for it. Rules, one per line:
 - stopping the parent stops the child;
 - a resumed parent resumes a failed child;
 - a child inside a loop starts over on resume.
+
+
+## Questions
+
+A run can ask in two ways, and both reach you in the same places.
+
+- **A person step** (`person:`) stops the run until somebody picks one of its `signals`. It waits as long as it takes.
+- **An agent** of any workflow step may end its turn with a last paragraph that starts with `QUESTION FOR THE CALLER:`. The step waits, and the answer becomes the next message in the same chat. After 30 minutes without an answer the agent is told to decide by itself and to say what it assumed. It may ask 5 times in one step.
+
+Where a question shows, and where it can be answered (the first answer counts):
+
+- **Dashboard:** "Needs you" at the top of every page, and the run's own page.
+- **The chat that started the run:** the question arrives as a message in Claude Code. Claude answers an agent's question itself only when it already knows the answer; a person step is always yours to choose.
+- **Runs pane:** the run is under Blocked.
+- **MCP tools:** `workflow_wait`, `workflow_status` and `workflow_attention` list open `questions`, each with `do`, the call that answers it: `workflow_message(run_id, text, step=)` for an agent, `workflow_answer(run_id, signal)` for a person step.
+- **A callback:** `workflow_run(..., callback="http://127.0.0.1:8000/questions")` for a run started by your own program. Delegate posts `{event: "question", kind, run_id, workflow, step, question, answer_with}` there. Reply `{"answer": "..."}` to answer an agent at once, or answer later through `answer_with`. Only an address on this computer is accepted. Runs started by that run use it too.
 
 ## Dashboard
 
@@ -230,7 +248,8 @@ Next to every model there is an engine. Three exist today:
   says so once. Your own `~/.codex` settings and tool servers load, and Delegate's tool servers for the step are added. No price is
   reported (cost shows as plan use); cached tokens are counted with input. Its budget limits are separate from Claude's.
 
-Nothing runs on Claude Code or Codex unless the engine says so. A bare `opus` or `sonnet` goes through OpenCode, as before. You choose the
+Nothing runs on Claude Code or Codex unless the engine says so. A bare `opus` or `sonnet` goes through OpenCode, as before. On every route `opus` means Opus 5.6; for an older one write its full name on the
+Claude Code engine (`claude-opus-5-5`). You choose the
 engine in the same places you choose a model:
 
 | Where | How |

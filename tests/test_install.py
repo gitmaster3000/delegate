@@ -76,7 +76,7 @@ class BaseConfig(unittest.TestCase):
         claude = cfg["provider"]["claude-code"]
         self.assertEqual(claude["name"], "Claude")
         self.assertEqual({k: m["name"] for k, m in claude["models"].items()},
-                         {"fable": "Claude Fable 5.2", "opus": "Claude Opus 5.5", "sonnet": "Claude Sonnet 5.5", "haiku": "Claude Haiku 5.5"})
+                         {"fable": "Claude Fable 5.2", "opus": "Claude Opus 5.6", "sonnet": "Claude Sonnet 5.6", "haiku": "Claude Haiku 5.5"})
         self.assertEqual(sorted(claude["models"]), sorted(engine.SUB_MODELS))
         # access comes from the session's agent (provider/launch.js), not from a fixed list here
         self.assertEqual(claude["options"]["defaultSettings"], {"settingSources": []})

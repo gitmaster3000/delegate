@@ -46,13 +46,14 @@ class Claude(Engine):
     EDIT = ("Edit", "Write", "NotebookEdit")
     TOOLS = {"ro": READ, "sh": READ + ("Bash",)}            # the only built-in tools at that level; rw has them all
     DENIED = {"ro": EDIT + ("Bash",), "sh": EDIT, "rw": ()}
+    NEWEST = {"opus": "claude-opus-5-6"}                     # Claude Code's own short name still means the Opus before it
     MAX_STEPS = "300"                                       # stops a turn that goes round in circles
 
     def models(self): return ["haiku", "sonnet", "opus", "fable"]
 
     def arguments(self, turn):
         a = ["-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "bypassPermissions", "--max-turns", self.MAX_STEPS]
-        if turn.model: a += ["--model", turn.model]
+        if turn.model: a += ["--model", self.NEWEST.get(turn.model, turn.model)]
         if turn.resume: a += ["--resume", turn.resume]
         if turn.system: a += ["--append-system-prompt", turn.system]
         if turn.mcp_config: a += ["--mcp-config", turn.mcp_config]

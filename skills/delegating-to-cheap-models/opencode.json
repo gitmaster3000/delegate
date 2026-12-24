@@ -96,7 +96,27 @@
             }
           }
         },
+        "anthropic/claude-sonnet-5.6": {
+          "options": {
+            "provider": {
+              "order": [
+                "anthropic"
+              ],
+              "allow_fallbacks": true
+            }
+          }
+        },
         "anthropic/claude-opus-5.5": {
+          "options": {
+            "provider": {
+              "order": [
+                "anthropic"
+              ],
+              "allow_fallbacks": true
+            }
+          }
+        },
+        "anthropic/claude-opus-5.6": {
           "options": {
             "provider": {
               "order": [
@@ -131,7 +151,7 @@
           }
         },
         "opus": {
-          "name": "Claude Opus 5.5",
+          "name": "Claude Opus 5.6",
           "limit": {
             "context": 200000,
             "output": 32000
@@ -144,7 +164,7 @@
           }
         },
         "sonnet": {
-          "name": "Claude Sonnet 5.5",
+          "name": "Claude Sonnet 5.6",
           "limit": {
             "context": 200000,
             "output": 32000

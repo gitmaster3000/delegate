@@ -128,7 +128,11 @@ The run stops and waits for you. It can show text or pictures.
   next: {publish: publish, stop: end}
 ```
 
-Answer on the dashboard, or tell Claude. A person step cannot sit inside a repeat, or in a workflow started by another workflow.
+Answer under **Needs you** at the top of the dashboard, or in the Claude Code chat that started the run: the question arrives there too, and the first answer counts. A person step cannot sit inside a repeat, or in a workflow started by another workflow.
+
+### When an agent has a question
+
+An agent that cannot go on without something only you know asks you, in the same two places. Type the answer and it goes on in the same chat. If nobody answers in 30 minutes, it decides by itself and says what it assumed.
 
 ### Side by side step
 
@@ -369,7 +373,7 @@ Under **Settings** you can add other tool servers (MCP). Agents get none of them
 | Problem | Try |
 |---|---|
 | A run says it was not started because of the budget | Raise the limit under **Usage > Budgets** |
-| A run waits | Open it and answer the question |
+| A run waits | Answer under **Needs you**, or in the chat that started it |
 | The review never passes | Ask Claude to restart the writer step with a stronger model |
 | An engine is not in the list | Install Claude Code or Codex and sign in, then look at **Settings > Daemon** |
 | The dashboard does not open | Run `/delegate-runs`, which starts it |

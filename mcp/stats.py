@@ -9,6 +9,7 @@ from collections import defaultdict
 import yaml
 
 import engine
+import questions
 
 
 def _read_json(path):
@@ -564,6 +565,12 @@ def attention(hours=24, quiet_s=600):
         status = state.get("status", "")
         ended = state.get("ended", 0)
 
+        # An agent of this run, or of one it started, waits for an answer
+        asked = [q for q in questions.open_questions(run_id) if q["kind"] == "agent"] if status == "running" else []
+        if asked:
+            result += [{"run_id": run_id, "workflow": state.get("name", ""), "title": card.get("title", ""), "why": f"an agent asks: {q['question']}", "do": q["do"]} for q in asked]
+            continue
+
         # Running and quiet
         if status == "running":
             events_file = os.path.join(engine.RUNS, run_id, "events.jsonl")
@@ -647,6 +654,34 @@ def attention(hours=24, quiet_s=600):
     return result
 
 
+def changes(seen):
+    """What happened to the runs since the last call with this `seen` dict, one line each: ended, waiting for a person,
+    a step tried again, started again after a crash. The first call only takes note. `engine.py watch` prints them."""
+    first, lines = not seen, []
+    needs = None
+    for rid in sorted(os.listdir(engine.RUNS)) if os.path.isdir(engine.RUNS) else []:
+        try: stamp = os.path.getmtime(os.path.join(engine.RUNS, rid, "state.json"))
+        except OSError: continue
+        old = seen.get(rid)
+        if old and old["stamp"] == stamp and old["status"] not in ("running", "starting"): continue
+        st = engine.run_state(rid)
+        if st.get("parent"): continue
+        now = {"stamp": stamp, "status": st.get("status"), "retries": sum(s.get("retries", 0) for s in _walk_steps(st.get("steps") or [])), "again": engine.auto_resumed(rid),
+               "asks": [q["id"] for q in questions.open_questions(rid, st) if q["kind"] == "agent"] if st.get("status") == "running" else []}
+        seen[rid] = now
+        if first: continue
+        was, name = old or {"status": None, "retries": 0, "again": 0, "asks": []}, f"{st.get('title') or st.get('name') or 'run'} ({rid})"
+        if now["again"] > was["again"]: lines.append(f"started again after a crash: {name}")
+        if now["retries"] > was["retries"]: lines.append(f"tried again after a technical failure: {name}, step {st.get('current')}")
+        lines += [f"an agent asks: {name}, step {q['step']}: {q['question']}; {q['do']}" for q in questions.open_questions(rid, st) if q["id"] in now["asks"] and q["id"] not in was["asks"]]
+        if now["status"] == was["status"] or now["status"] in ("running", "starting"): continue
+        if needs is None: needs = {a["run_id"]: a for a in attention()}
+        why = needs.get(rid)
+        lines.append(f"{now['status']}: {name}" + (f"; {why['why']}; {why['do']}" if why else f"; {st['error']}" if st.get("error") else ""))
+    seen.setdefault("", {"stamp": 0, "status": "", "retries": 0, "again": 0})   # a first look at no runs still counts as one
+    return lines
+
+
 def _in_step_s(state):
     """Seconds since the run's current step started, or 0 if there is none."""
     current = state.get("current") if state else None
@@ -680,6 +715,10 @@ def wait(run_id, timeout_s=120):
     poll_interval = 0.5  # Poll every 500ms
 
     while True:
+        state = _read_json(os.path.join(d, "state.json"))
+        asked = questions.open_questions(run_id, state) if state else []
+        if asked:   # nothing else happens before it is answered: say so at once, also when it was asked before this call
+            return {"changed": True, "status": state.get("status", ""), "current": state.get("current"), "events": [], "in_step_s": _in_step_s(state), "questions": asked}
         elapsed = time.time() - start_time
         if elapsed >= timeout_s:
             break

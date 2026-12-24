@@ -17,6 +17,7 @@ import json, os, re, shutil, sys, textwrap, time
 
 import engine
 import engines
+import questions
 
 MAX_CARDS = 30   # ended runs beyond this are on the dashboard; a run that is live or waits for an answer always shows
 LIVE = ("running", "starting")
@@ -145,6 +146,8 @@ def card(run_id, dash):
     cur = next((x for x in steps if x["id"] == s.get("current")), None)
     st = s["status"]
     kind = req.get("kind") or s.get("kind") or "workflow"
+    asked = questions.open_questions(run_id, s) if st in ("running", "waiting") else []
+    if asked: st = "waiting"   # an agent of this run, or of one it started, asks something: it needs you, like a person step
     task = kind == "task"
     now = ""
     if s["status"] in LIVE and s.get("current"):
@@ -171,7 +174,8 @@ def card(run_id, dash):
         "branch": s.get("branch") or "", "worktree": s.get("worktree") or "",
         "pipeline": {"steps": [{"id": x["id"], "status": x["status"]} for x in top], "caption": caption},
         "steps": [_step(x, profile, task) for x in steps],
-        "file": req.get("file") or "", "dashboard": "%s#workflows/%s" % (dash, run_id), "dismissable": st not in LIVE,
+        "file": req.get("file") or "", "dashboard": "%s#workflows/%s" % (dash, run_id), "dismissable": s["status"] not in LIVE,
+        "questions": [] if s.get("parent") else asked,   # a child's question is its top run's
     }
     # a task is one conversation: each message is a turn of it (the engine runs a turn as a step, do, do-2, ...)
     # the chat a workflow opens on: the agent step running now, else the last one that ran
